@@ -64,6 +64,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    if(!PKG.equals(res.getResourcePackageName(id))||!"color".equals(res.getResourceTypeName(id)))return 0;
    String n=res.getResourceEntryName(id);
    if(n.contains("high_contrast"))return 0;
+   if(n.matches("(text_key_main_label|function_key_main_label|function_key_main_icon|text_key_secondary_label|function_key_secondary_label)(_[a-z0-9_]+)?"))role=7;
    if(n.matches("(rp_toolbar_icon_bg_color|toolbar_expand_close_icon_background_color|rp_candidate_close_button_bg)(_[a-z0-9_]+)?"))role=5;
    else if(n.matches("(rp_toolbar_background_color|rp_toolbar_expand_background_color|toolbar_background_color|toolbar_expand_background_color|smart_candidate_container_bg_color)(_[a-z0-9_]+)?"))role=6;
    if(n.matches("(keyboard_background|floating_keyboard_border_active_color|text_key_background|function_key_background|number_key_background|phonetic_key_background|shift_key_background|normal_key_background|pressed_key_background|ctrl_key_pressed_background)(_[a-z0-9_]+)?")){
@@ -78,6 +79,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
  }
  private static int shade(int color,int role,Config c){
   if((role==5||role==6)&&!c.toolbar)return color;
+  if(role==7)return c.mode==3&&Color.alpha(color)>0?(color&0xff000000)|0x28251f:color;
+  if(c.mode==3&&Color.alpha(color)>0){switch(role){case 1:return 0x121c1915;case 2:return 0xafd9d3c5;case 3:return color&0xffffff;case 4:return 0xd5f3ead8;case 5:return 0xb5e0d8c6;case 6:return 0x161f1c17;}}
   if(role==3)return color&0xffffff;
   if(Color.alpha(color)==0)return color;
   int a=role==5?(c.mode==2?80:45):role==6?(c.mode==2?35:8):role==1?(c.mode==0?12:c.mode==1?8:40):role==4?115:(c.mode==0?48:c.mode==1?58:90);
@@ -137,7 +140,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
  private static final class Config {
   final int mode,radius,opacity,optics,keyRadius;final boolean enabled,toolbar,keyBlur,hideNumbers;
   Config(int m,int r,int o,boolean e){this(m,r,o,e,0,true,false,18,false);}
-  Config(int m,int r,int o,boolean e,int optical,boolean bar,boolean kb,int kr,boolean hn){mode=Math.max(0,Math.min(2,m));radius=Math.max(0,Math.min(100,r));opacity=Math.max(0,Math.min(75,o));enabled=e;optics=Math.max(0,Math.min(100,optical));toolbar=bar;keyBlur=kb;keyRadius=Math.max(0,Math.min(50,kr));hideNumbers=hn;}
+  Config(int m,int r,int o,boolean e,int optical,boolean bar,boolean kb,int kr,boolean hn){mode=Math.max(0,Math.min(3,m));radius=Math.max(0,Math.min(100,r));opacity=Math.max(0,Math.min(75,o));enabled=e;optics=Math.max(0,Math.min(100,optical));toolbar=bar;keyBlur=kb;keyRadius=Math.max(0,Math.min(50,kr));hideNumbers=hn;}
   static Config read(Context c){
    try(Cursor cur=c.getContentResolver().query(CONFIG,null,null,null,null)){
     if(cur!=null&&cur.moveToFirst())return new Config(cur.getInt(0),cur.getInt(1),cur.getInt(2),cur.getInt(3)!=0,cur.getColumnCount()>4?cur.getInt(4):0,cur.getColumnCount()<=5||cur.getInt(5)!=0,cur.getColumnCount()>6&&cur.getInt(6)!=0,cur.getColumnCount()>7?cur.getInt(7):18,cur.getColumnCount()>8&&cur.getInt(8)!=0);
@@ -204,13 +207,13 @@ public final class GlassHook implements IXposedHookLoadPackage {
     restore();panel=v;original=v.getBackground();
     prepareWindow();
     float d=v.getResources().getDisplayMetrics().density;
-    int r=Math.min(180,Math.round(config.radius*d*(config.mode==2?1.25f:config.mode==0?0.65f:1f)));
-    float corner=18*d;
+    int r=Math.min(180,Math.round(config.radius*d*(config.mode==2?1.25f:config.mode==0?0.65f:config.mode==3?0.40f:1f)));
+    float corner=(config.mode==3?24:18)*d;
     Drawable blur=r>0?compositorBlur(v,r,corner):null;
     sem=blur==null&&r>0&&samsungBlur(v,r,corner);
     boolean dark=(v.getResources().getConfiguration().uiMode&0x30)==0x20;
-    int rgb=dark?0x101522:0xf0f4fa;
-    int a=Math.round(255*config.opacity/100f*(config.mode==0?0.35f:config.mode==1?0.22f:0.65f));
+    int rgb=config.mode==3?0x211c16:dark?0x101522:0xf0f4fa;
+    int a=Math.round(255*config.opacity/100f*(config.mode==3?0.30f:config.mode==0?0.35f:config.mode==1?0.22f:0.65f));
     GradientDrawable tint=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{(Math.min(255,a+(config.mode==0?12:3))<<24)|rgb,(a<<24)|rgb});
     tint.setCornerRadius(corner);
     installed=blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint});
@@ -293,8 +296,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
       if(cs!=null){
        Drawable copy=cs.newDrawable(node.getResources()).mutate();
        copy.setState(bg.getState());copy.setLevel(bg.getLevel());
-       copy.setAlpha(config.keyBlur&&realKey?55:config.mode==0?80:config.mode==1?105:145);
-       float corner=Math.min(10*d,node.getHeight()*0.25f);
+       copy.setAlpha(config.mode==3?220:config.keyBlur&&realKey?55:config.mode==0?80:config.mode==1?105:145);
+       float corner=Math.min((config.mode==3?12:10)*d,node.getHeight()*0.32f);
        Drawable surface=copy;
        // Limit compositor regions; native canvas-drawn keys still show the shared live backdrop.
        if(config.keyBlur&&realKey&&config.keyRadius>0&&keyRegions<64){
@@ -312,7 +315,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    if(node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
   }
   Drawable withOptics(Drawable base,float corner,boolean key){
-   if(config.mode!=0||config.optics==0||Build.VERSION.SDK_INT<33||shaderFailed)return base;
+   if((config.mode!=0&&config.mode!=3)||config.optics==0||Build.VERSION.SDK_INT<33||shaderFailed)return base;
    try{return new LayerDrawable(new Drawable[]{base,new OpticalLighting(corner,config.optics/100f,key)});}
    catch(Throwable e){shaderFailed=true;report("optical shader unavailable: "+e.getClass().getSimpleName());return base;}
   }
@@ -357,7 +360,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     float d=v.getResources().getDisplayMetrics().density;
     if(v.getWidth()<=100*d&&v.getHeight()<=80*d){
      try{
-      Drawable copy=bg.getConstantState().newDrawable(v.getResources()).mutate();copy.setAlpha(config.mode==2?140:85);
+      Drawable copy=bg.getConstantState().newDrawable(v.getResources()).mutate();copy.setAlpha(config.mode==3?205:config.mode==2?140:85);
       setToolbarBackground(v,withOptics(copy,Math.min(v.getWidth(),v.getHeight())*0.4f,true));
      }catch(Throwable ignored){}
     }
