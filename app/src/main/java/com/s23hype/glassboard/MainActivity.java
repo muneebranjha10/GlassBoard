@@ -23,14 +23,17 @@ public final class MainActivity extends Activity {
   page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(22),dp(25),dp(22),dp(30));sc.addView(page);setContentView(sc);
   add(text("G L A S S B O A R D",13,accent),0);
   TextView title=text("Make it glass.",36,ink);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(title,8);
-  add(text("Native Samsung Keyboard  ·  0.9 beta",14,muted),6);
+  add(text("Native Samsung Keyboard  ·  1.0 phase 1",14,muted),6);
   Switch enable=new Switch(this);enable.setText("Enable GlassBoard");enable.setTextColor(ink);enable.setChecked(prefs.getBoolean("enabled",true));add(enable,25);enable.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("enabled",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
   String[] names={"Liquid Glass","Live Blur","Frosted Glass","Champagne Glass"};
   String[] desc={"Clear glass · optional optical lighting","Live background diffusion","Soft matte · stronger diffusion","Video-inspired warm glass · compact QWERTY"};
   for(int i=0;i<4;i++){final int index=i;TextView t=text(names[i]+"\n"+desc[i],17,ink);t.setPadding(dp(19),dp(17),dp(19),dp(17));t.setLineSpacing(dp(5),1);modes[i]=t;add(t,10);t.setOnClickListener(v->{save("mode",index);refresh();});}
   refresh();slider("Blur radius","radius",100,30);slider("Tint opacity","opacity",75,25);
   Switch toolbar=new Switch(this);toolbar.setText("Toolbar & icon glass");toolbar.setTextColor(ink);toolbar.setChecked(prefs.getBoolean("toolbar",true));add(toolbar,18);toolbar.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("toolbar",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
-  add(text("KEY SURFACES",12,accent),24);
+  add(text("PHASE 1 · KEY GEOMETRY",12,accent),24);
+  toggle("Reference key shapes & spacing","geometry",false);
+  add(text("Rounded rectangles and measured gaps from the approved design. Native key positions, hit areas and labels are preserved. Restart the keyboard if its cached layout does not update.",12,muted),6);
+  add(text("KEY SURFACES",12,accent),20);
   toggle("Individual key live blur (experimental)","key_blur",false);
   slider("Key blur radius","key_radius",50,18);
   toggle("Hide number row (restart keyboard)","hide_numbers",false);
