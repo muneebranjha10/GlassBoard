@@ -35,6 +35,7 @@ final class OpticalLighting extends Drawable {
   shader.setFloatUniform("size",(float)b.width(),(float)b.height());
   shader.setFloatUniform("radius",Math.min(radius,Math.min(b.width(),b.height())*0.5f));
   shader.setFloatUniform("strength",strength);shader.setFloatUniform("key",key?1f:0f);
+  paint.setShader(shader);
  }
  @Override public void draw(Canvas canvas){
   Rect b=getBounds();if(b.isEmpty()||!canvas.isHardwareAccelerated())return;

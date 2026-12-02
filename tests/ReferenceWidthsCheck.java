@@ -12,6 +12,17 @@ public class ReferenceWidthsCheck {
   check(ReferenceWidths.distribute(100,new float[]{1,0})==null);
   check(ReferenceWidths.distribute(100,new float[]{Float.NaN})==null);
   check(ReferenceWidths.distribute(Float.POSITIVE_INFINITY,new float[]{1})==null);
-  System.out.println("Reference width invariants passed");
+  java.util.Random random=new java.util.Random(23);
+  for(int trial=0;trial<1000;trial++){
+   int count=1+random.nextInt(12);
+   float total=10+random.nextFloat()*990;
+   float[] weights=new float[count];for(int i=0;i<count;i++)weights[i]=1+random.nextFloat()*100;
+   float[] result=ReferenceWidths.distribute(total,weights);check(result!=null&&result.length==count);
+   float sum=0;for(float x:result){check(Float.isFinite(x)&&x>0);sum+=x;}close(sum,total);
+  }
+  check(ReferenceWidths.distribute(100,new float[]{})==null);
+  check(ReferenceWidths.distribute(100,null)==null);
+  check(ReferenceWidths.distribute(100,new float[]{-1})==null);
+  System.out.println("Reference width invariants and 1000 randomized cases passed");
  }
 }

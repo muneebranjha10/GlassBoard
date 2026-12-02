@@ -31,11 +31,11 @@ public final class GlassHook implements IXposedHookLoadPackage {
   installNumberRow();
   ReferenceLayout.install(lp.classLoader,()->{Config settings=palette;return settings!=null&&settings.enabled&&settings.referenceLayout;});
   KeyGeometry.install(lp.classLoader,()->{Config settings=palette;return settings!=null&&settings.enabled&&(settings.geometry||settings.referenceLayout);});
-  try{XposedBridge.hookAllMethods(c,"onCreate",new XC_MethodHook(){protected void beforeHookedMethod(MethodHookParam p){try{palette=Config.read((Context)p.thisObject);}catch(Throwable ignored){}}});}catch(Throwable ignored){}
+  try{hookNearest(c,"onCreate",new XC_MethodHook(){protected void beforeHookedMethod(MethodHookParam p){if(!c.isInstance(p.thisObject))return;try{Config loaded=Config.read((Context)p.thisObject);if(loaded!=null)palette=loaded;}catch(Throwable ignored){}}});}catch(Throwable ignored){}
   for(String method:new String[]{"onCreateInputView","setInputView","onStartInputView","onWindowShown","onConfigurationChanged","updateViewMessage"}){
-   try{int n=XposedBridge.hookAllMethods(c,method,new XC_MethodHook(){
+   try{int n=hookNearest(c,method,new XC_MethodHook(){
     protected void afterHookedMethod(MethodHookParam p){
-     if(p.hasThrowable())return;
+     if(p.hasThrowable()||!c.isInstance(p.thisObject))return;
      try{
       InputMethodService service=(InputMethodService)p.thisObject;
       Session s=sessions.get(service);
@@ -46,24 +46,37 @@ public final class GlassHook implements IXposedHookLoadPackage {
       s.start();
      }catch(Throwable e){log(method+": "+e.getClass().getSimpleName());}
     }
-   }).size();log(method+" hooks="+n);}catch(Throwable e){log(method+" unavailable");}
+   });log(method+" hooks="+n);}catch(Throwable e){log(method+" unavailable");}
   }
   for(String method:new String[]{"onWindowHidden","onDestroy"}){
-   try{XposedBridge.hookAllMethods(c,method,new XC_MethodHook(){
+   try{int count=hookNearest(c,method,new XC_MethodHook(){
     protected void beforeHookedMethod(MethodHookParam p){
-     Session s=sessions.get(p.thisObject);
-     if(s!=null){s.stop();if(method.equals("onDestroy")){s.close();sessions.remove(p.thisObject);}}
+     if(!c.isInstance(p.thisObject))return;
+     try{
+      Session session=method.equals("onDestroy")?sessions.remove(p.thisObject):sessions.get(p.thisObject);
+      if(session!=null){if(method.equals("onDestroy"))session.close();else session.stop();}
+     }catch(Throwable e){log(method+": "+e.getClass().getSimpleName());}
     }
-   });}catch(Throwable ignored){}
+   });log(method+" hooks="+count);}catch(Throwable ignored){}
   }
+ }
+ // hookAllMethods only sees declared methods. Find the nearest actual implementation
+ // and scope inherited hooks back to HoneyBoardService in every callback.
+ private static int hookNearest(Class<?> target,String name,XC_MethodHook callback){
+  for(Class<?> type=target;type!=null&&InputMethodService.class.isAssignableFrom(type);type=type.getSuperclass()){
+   for(java.lang.reflect.Method method:type.getDeclaredMethods()){
+    if(name.equals(method.getName()))return XposedBridge.hookAllMethods(type,name,callback).size();
+   }
+  }
+  return 0;
  }
  // Resource names extracted from the supplied HoneyBoard resources.arsc.
  // Only fill / stroke color resources are modified; never glyph colors, input or app content.
  private static int role(android.content.res.Resources res,int id){
-  Integer cached=colorRoles.get(id);if(cached!=null)return cached;
   int role=0;
   try{
    if(!PKG.equals(res.getResourcePackageName(id))||!"color".equals(res.getResourceTypeName(id)))return 0;
+   Integer cached=colorRoles.get(id);if(cached!=null)return cached;
    String n=res.getResourceEntryName(id);
    if(n.contains("high_contrast"))return 0;
    if(n.matches("(text_key_main_label|function_key_main_label|function_key_main_icon|text_key_secondary_label|function_key_secondary_label)(_[a-z0-9_]+)?"))role=7;
@@ -163,12 +176,12 @@ public final class GlassHook implements IXposedHookLoadPackage {
   final Map<ImageView,Drawable> images=new IdentityHashMap<>();
   int signature=Integer.MIN_VALUE;String last="";boolean shaderFailed; int keyRegions;
   final Set<View> blurredKeys=Collections.newSetFromMap(new WeakHashMap<View,Boolean>());
-  Config config=new Config(0,30,25,true);
+  Config config=palette!=null?palette:new Config(0,30,25,false);
   final Runnable scan=()->refresh();
   final Runnable tick=new Runnable(){public void run(){if(!visible)return;refresh();handler.postDelayed(this,1500);}};
   final ViewTreeObserver.OnGlobalLayoutListener layout=()->schedule();
   Session(InputMethodService s){
-   service=s;observer=new ContentObserver(handler){public void onChange(boolean self){schedule();}};
+   service=s;observer=new ContentObserver(handler){public void onChange(boolean self){reloadConfig();schedule();}};
    try{s.getContentResolver().registerContentObserver(CONFIG,false,observer);registered=true;}catch(Throwable ignored){}
   }
   void report(String state){if(!state.equals(last)){last=state;log(state);}}
@@ -181,10 +194,11 @@ public final class GlassHook implements IXposedHookLoadPackage {
    schedule();
    handler.removeCallbacks(tick);if(visible)handler.postDelayed(tick,500);
   }
-  void schedule(){handler.removeCallbacks(scan);handler.postDelayed(scan,50);}
+  void reloadConfig(){Config loaded=Config.read(service);if(loaded!=null){config=loaded;palette=loaded;}}
+  void schedule(){handler.removeCallbacks(scan);if(visible)handler.postDelayed(scan,50);}
   void detachLayout(){if(decor!=null)try{decor.getViewTreeObserver().removeOnGlobalLayoutListener(layout);}catch(Throwable ignored){}}
-  void stop(){visible=false;handler.removeCallbacks(scan);handler.removeCallbacks(tick);NativeTypography.sync(null,false,false);restore();}
-  void close(){stop();detachLayout();if(registered)try{service.getContentResolver().unregisterContentObserver(observer);}catch(Throwable ignored){}decor=null;input=null;}
+  void stop(){visible=false;handler.removeCallbacks(scan);handler.removeCallbacks(tick);try{NativeTypography.sync(null,false,false);}catch(Throwable ignored){}restore();}
+  void close(){try{stop();}finally{detachLayout();if(registered)try{service.getContentResolver().unregisterContentObserver(observer);}catch(Throwable ignored){}registered=false;decor=null;input=null;}}
   View find(View base,String name){if(base==null)return null;int id=service.getResources().getIdentifier(name,"id",PKG);return id==0?null:base.findViewById(id);}
   boolean usable(View v){return v!=null&&v.isAttachedToWindow()&&v.isShown()&&v.getWidth()>0&&v.getHeight()>0;}
   View choose(){
@@ -201,13 +215,14 @@ public final class GlassHook implements IXposedHookLoadPackage {
    try{
     if(!visible)return;
     Config c=Config.read(service);if(c!=null){config=c;palette=c;}
-    NativeTypography.sync(decor,config.enabled&&config.iosFont,config.enabled&&config.iosEmoji);
+    // A typography failure must never tear down a working blur surface.
+    try{NativeTypography.sync(decor,config.enabled&&config.iosFont,config.enabled&&config.iosEmoji);}catch(Throwable e){log("typography fallback: "+e.getClass().getSimpleName());}
     if(!config.enabled){KeyGeometry.sync(false,null);restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
     if(!config.geometry&&!config.referenceLayout)KeyGeometry.sync(false,null);
     int sig=Objects.hash(config.mode,config.radius,config.opacity,config.optics,config.toolbar,config.keyBlur,config.keyRadius,config.hideNumbers,config.geometry,config.referenceLayout,System.identityHashCode(v),v.getWidth(),v.getHeight());
     if(v==panel&&active&&sig==signature&&v.getBackground()==installed){
-     clearLayers(v);shadeKeys(v,v);styleToolbar(v);KeyGeometry.sync(config.geometry||config.referenceLayout,v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" keyBlurRegions="+keyRegions+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
+     pruneLayers();clearLayers(v);shadeKeys(v,v);styleToolbar(v);KeyGeometry.sync(config.geometry||config.referenceLayout,v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" keyBlurRegions="+keyRegions+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
     }
     restore();panel=v;original=v.getBackground();
     prepareWindow();
@@ -230,6 +245,28 @@ public final class GlassHook implements IXposedHookLoadPackage {
     report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" crossWindowBlur="+crossWindow()+" paletteHits="+colorHits.get()+" toolbar="+toolbarOriginal.size()+" optics="+config.optics+" keyBlurRegions="+keyRegions+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
    }catch(Throwable e){report("render failure: "+e.getClass().getSimpleName());restore();}
   }
+  // Drop replaced or detached layers so switching layouts cannot retain old keyboards
+  // or exhaust the 64-region cap. Restore only drawables still owned by this session.
+  void pruneLayers(){
+   prune(backgrounds,replacements,false);
+   prune(keys,keyReplacements,true);
+   prune(toolbarOriginal,toolbarReplacement,false);
+   blurredKeys.removeIf(v->!v.isAttachedToWindow()||!keyReplacements.containsKey(v));
+   keyRegions=blurredKeys.size();
+   for(ImageView v:new ArrayList<>(images.keySet()))if(!v.isAttachedToWindow()||v.getRootView()!=decor){
+    try{if(v.getDrawable()==null)v.setImageDrawable(images.get(v));}catch(Throwable ignored){}images.remove(v);
+   }
+  }
+  void prune(Map<View,Drawable> old,Map<View,Drawable> owned,boolean key){
+   for(View v:new ArrayList<>(owned.keySet())){
+    boolean detached=!v.isAttachedToWindow()||v.getRootView()!=decor;
+    Drawable current=key?KeyGeometry.unwrap(v.getBackground()):v.getBackground();
+    if(!detached&&current==owned.get(v))continue;
+    if(detached&&current==owned.get(v))try{if(key)KeyGeometry.restore(v);restoreBackground(v,old.get(v));}catch(Throwable ignored){}
+    owned.remove(v);old.remove(v);
+   }
+  }
+  void restoreBackground(View v,Drawable d){int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(d);v.setPadding(l,t,r,b);}
   String crossWindow(){try{WindowManager wm=(WindowManager)service.getSystemService(Context.WINDOW_SERVICE);return String.valueOf(wm.isCrossWindowBlurEnabled());}catch(Throwable e){return "unknown";}}
   String name(View v){try{return v.getResources().getResourceEntryName(v.getId());}catch(Throwable e){return v.getClass().getSimpleName();}}
   void clearLayers(View root){
@@ -288,22 +325,24 @@ public final class GlassHook implements IXposedHookLoadPackage {
   }
   void shadeKeys(View root,View node){
    // HoneyBoard KeyViewBinding.keyView is a ConstraintLayout, not a leaf button.
-   boolean boundKey=KeyGeometry.isKey(node)&&KeyGeometry.nativeKey(node,node.getBackground());
+   boolean trackedKey=KeyGeometry.isKey(node);
+   boolean boundKey=trackedKey&&KeyGeometry.nativeKey(node,node.getBackground());
    if(node!=root&&usable(node)&&(!(node instanceof ViewGroup)||boundKey)&&!(node instanceof EditText)){
     String n=name(node).toLowerCase(java.util.Locale.ROOT);
     String cl=node.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
     float d=node.getResources().getDisplayMetrics().density;
     boolean size=node.getWidth()>=18*d&&node.getWidth()<root.getWidth()*0.72f&&node.getHeight()>=23*d&&node.getHeight()<=root.getHeight()*0.35f;
-    boolean isKey=boundKey||n.contains("key")||cl.contains("keyview")||node instanceof TextView;
+    boolean toolbarLike=n.contains("toolbar")||n.contains("candidate")||n.contains("suggestion");
+    boolean isKey=boundKey||(!trackedKey&&!toolbarLike&&(n.contains("key")||cl.contains("keyview")));
     boolean realKey=boundKey||((n.contains("key")||cl.contains("keyview"))&&!n.contains("toolbar")&&!n.contains("candidate")&&!n.contains("suggestion"));
     Drawable bg=node.getBackground();
-    if(size&&isKey&&bg!=null&&KeyGeometry.unwrap(bg)!=keyReplacements.get(node)&&!KeyGeometry.isWrapped(bg)&&!replacements.containsKey(node)){
+    if(size&&isKey&&bg!=null&&KeyGeometry.unwrap(bg)!=keyReplacements.get(node)&&!KeyGeometry.isWrapped(bg)&&!replacements.containsKey(node)&&!toolbarReplacement.containsKey(node)){
      try{
       Drawable.ConstantState cs=bg.getConstantState();
       if(cs!=null){
        Drawable copy=cs.newDrawable(node.getResources()).mutate();
        copy.setState(bg.getState());copy.setLevel(bg.getLevel());
-       copy.setAlpha(config.mode==3?220:config.keyBlur&&realKey?55:config.mode==0?80:config.mode==1?105:145);
+       copy.setAlpha(config.keyBlur&&realKey?55:config.mode==3?220:config.mode==0?80:config.mode==1?105:145);
        float corner=Math.min((config.mode==3?12:10)*d,node.getHeight()*0.32f);
        Drawable surface=copy;
        // Limit compositor regions; native canvas-drawn keys still show the shared live backdrop.
@@ -320,7 +359,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     }
    }
    // A bound key owns its background; do not restyle its label or icon children.
-   if(!boundKey&&node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
+   if(!trackedKey&&node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
   }
   Drawable withOptics(Drawable base,float corner,boolean key){
    if((config.mode!=0&&config.mode!=3)||config.optics==0||Build.VERSION.SDK_INT<33||shaderFailed)return base;
@@ -388,7 +427,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    keys.clear();keyReplacements.clear();blurredKeys.clear();keyRegions=0;
    if(formatChanged&&glassWindow!=null)try{if(glassWindow.getAttributes().format==PixelFormat.TRANSLUCENT)glassWindow.setFormat(stockFormat);}catch(Throwable ignored){}
    glassWindow=null;formatChanged=false;
-   if(panel!=null){try{if(sem)clearSamsung(panel);if(panel.getBackground()==installed)panel.setBackground(original);}catch(Throwable ignored){}}
+   if(panel!=null){try{if(sem)clearSamsung(panel);if(panel.getBackground()==installed)restoreBackground(panel,original);}catch(Throwable ignored){}}
    for(Map.Entry<View,Drawable> e:backgrounds.entrySet())try{if(e.getKey().getBackground()==replacements.get(e.getKey())){View v=e.getKey();int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);}}catch(Throwable ignored){}
    for(Map.Entry<ImageView,Drawable> e:images.entrySet())try{if(e.getKey().getDrawable()==null)e.getKey().setImageDrawable(e.getValue());}catch(Throwable ignored){}
    backgrounds.clear();replacements.clear();images.clear();panel=null;original=null;installed=null;signature=Integer.MIN_VALUE;active=false;sem=false;

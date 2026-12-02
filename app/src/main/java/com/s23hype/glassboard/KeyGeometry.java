@@ -72,7 +72,9 @@ final class KeyGeometry {
   ArrayList<Slot> slots=new ArrayList<>();
   View root=panel.getRootView();
   for(View v:new ArrayList<>(seen.keySet())){
-   if(v==null||!v.isAttachedToWindow()||!v.isShown()||v.getRootView()!=root||!within(v,panel)||v.getWidth()<=0||v.getHeight()<=0)continue;
+   if(v==null)continue;
+   if(!v.isAttachedToWindow()||v.getRootView()!=root||!within(v,panel)){restore(v);continue;}
+   if(!v.isShown()||v.getWidth()<=0||v.getHeight()<=0)continue;
    Drawable bg=v.getBackground();
    if(bg instanceof Shape||nativeKey(v,bg))slots.add(new Slot(v));
   }
@@ -116,7 +118,7 @@ final class KeyGeometry {
    return true;
   }catch(Throwable ignored){return false;}
  }
- private static void restore(View v){
+ static void restore(View v){
   try{
    Drawable bg=v.getBackground();if(!(bg instanceof Shape))return;
    Shape s=(Shape)bg;int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();
@@ -141,7 +143,7 @@ final class KeyGeometry {
    source.setBounds(area);
   }
   @Override public void draw(Canvas c){if(area.isEmpty())return;int save=c.save();c.clipPath(clip);source.draw(c);c.restoreToCount(save);}
-  @Override public void getOutline(Outline o){if(area.isEmpty()){o.setEmpty();return;}source.getOutline(o);float a=o.getAlpha();o.setRoundRect(area,radius);o.setAlpha(a);}
+  @Override public void getOutline(Outline o){if(area.isEmpty()){o.setEmpty();return;}float a=0f;try{source.getOutline(o);a=o.getAlpha();}catch(Throwable ignored){}o.setRoundRect(area,radius);o.setAlpha(a);}
   @Override public boolean getPadding(Rect p){return source.getPadding(p);}
   @Override public int getIntrinsicWidth(){return source.getIntrinsicWidth();}
   @Override public int getIntrinsicHeight(){return source.getIntrinsicHeight();}

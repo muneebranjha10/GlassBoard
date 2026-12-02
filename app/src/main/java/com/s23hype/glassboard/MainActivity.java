@@ -16,14 +16,14 @@ public final class MainActivity extends Activity {
  private TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
  private void add(View v,int top){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(top);page.addView(v,lp);}
  private void save(String k,int v){prefs.edit().putInt(k,v).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);}
- private void refresh(){int selected=prefs.getInt("mode",0);for(int i=0;i<4;i++){modes[i].setBackground(bg(i==selected?0xff263c5a:0xff151b27,i==selected?accent:0xff303c50,20));}}
+ private void refresh(){int selected=Math.max(0,Math.min(3,prefs.getInt("mode",0)));for(int i=0;i<4;i++){modes[i].setBackground(bg(i==selected?0xff263c5a:0xff151b27,i==selected?accent:0xff303c50,20));}}
  @Override public void onCreate(Bundle b){
   super.onCreate(b);prefs=getSharedPreferences("style",0);getWindow().setStatusBarColor(0xff080c13);getWindow().setNavigationBarColor(0xff080c13);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(0xff080c13);
   page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(22),dp(25),dp(22),dp(30));sc.addView(page);setContentView(sc);
   add(text("G L A S S B O A R D",13,accent),0);
   TextView title=text("Make it glass.",36,ink);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(title,8);
-  add(text("Native Samsung Keyboard  ·  1.2 typography preview",14,muted),6);
+  add(text("Native Samsung Keyboard  ·  1.2.1 audited preview",14,muted),6);
   Switch enable=new Switch(this);enable.setText("Enable GlassBoard");enable.setTextColor(ink);enable.setChecked(prefs.getBoolean("enabled",true));add(enable,25);enable.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("enabled",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
   String[] names={"Liquid Glass","Live Blur","Frosted Glass","Champagne Glass"};
   String[] desc={"Clear glass · optional optical lighting","Live background diffusion","Soft matte · stronger diffusion","Video-inspired warm glass · compact QWERTY"};

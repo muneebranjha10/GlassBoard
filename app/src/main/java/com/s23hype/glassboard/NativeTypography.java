@@ -67,8 +67,7 @@ final class NativeTypography {
    TextView v=e.getKey();Typeface wanted=e.getValue(),now=v.getTypeface();
    if(now==wanted&&installed.get(v)==wanted)continue;
    if(!installed.containsKey(v)||now!=installed.get(v))originals.put(v,now);
-   installed.put(v,wanted);
-   try{v.setTypeface(wanted);}catch(Throwable ignored){}
+   try{v.setTypeface(wanted);installed.put(v,wanted);}catch(Throwable ignored){}
   }
  }
  private static void collect(View v,Typeface face,java.util.IdentityHashMap<TextView,Typeface> out,int depth){

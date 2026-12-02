@@ -12,6 +12,9 @@ final class ReferenceLayout {
  private static final String PKG="com.samsung.android.honeyboard.forms.model.";
  private static boolean reported, skipped;
  private static Class<?> rowType,keyType;
+ private static java.lang.ref.WeakReference<List<?>> lastInput=new java.lang.ref.WeakReference<>(null);
+ private static Object[][] lastSnapshot;
+ private static List<Object> lastAdapted;
  static void install(ClassLoader cl,KeyGeometry.Enabled enabled){
   try{
    Class<?> keyboard=XposedHelpers.findClass(PKG+"KeyboardVO",cl);
@@ -22,7 +25,7 @@ final class ReferenceLayout {
      if(p.hasThrowable()||!enabled.get()||!(p.getResult() instanceof List))return;
      try{
       List<?> old=(List<?>)p.getResult();
-      List<Object> out=adapt(old);
+      List<Object> out=adaptCached(old);
       if(out!=null)p.setResult(out);
      }catch(Throwable e){
       if(!skipped){skipped=true;Log.i("GlassBoard","Phase2 native model fallback: "+e.getClass().getSimpleName());}
@@ -59,6 +62,25 @@ final class ReferenceLayout {
   }
   return true;
  }
+ // Keep stable resized row/key identities on repeated reads of the same model.
+ // Verify nested list identities before reuse, and never give callers our cached list.
+ private static synchronized List<Object> adaptCached(List<?> old){
+  Object[][] snapshot=new Object[old.size()+1][];
+  snapshot[0]=old.toArray();
+  for(int i=0;i<old.size();i++)if(rowType.isInstance(old.get(i)))snapshot[i+1]=elements(old.get(i)).toArray();
+  if(lastInput.get()==old&&sameSnapshot(snapshot,lastSnapshot))return lastAdapted==null?null:new ArrayList<>(lastAdapted);
+  List<Object> result=adapt(old);
+  lastInput=new java.lang.ref.WeakReference<>(old);lastSnapshot=snapshot;lastAdapted=result;
+  return result==null?null:new ArrayList<>(result);
+ }
+ private static boolean sameSnapshot(Object[][] a,Object[][] b){
+  if(b==null||a.length!=b.length)return false;
+  for(int i=0;i<a.length;i++){
+   Object[] x=a[i],y=b[i];if(x==null||y==null){if(x!=y)return false;continue;}
+   if(x.length!=y.length)return false;for(int j=0;j<x.length;j++)if(x[j]!=y[j])return false;
+  }
+  return true;
+ }
  private static List<Object> adapt(List<?> old){
   // Match a contiguous QWERTY block; do not touch split, numeric, emoji, or symbol boards.
   // Keep the remaining elements, including the native number row if Samsung ignores its preference.
@@ -78,8 +100,8 @@ final class ReferenceLayout {
    boolean bottom=false;
    if(allKeys(dr,5)&&(",".equals(label(dr.get(1)))||code(dr.get(1))==44)&&
        (code(dr.get(2))==32||" ".equals(label(dr.get(2))))){
-    Object last=resizeRow(d,dr,new float[]{69,31,128,34,70});
-    if(last!=null){out.set(i+3,last);bottom=true;}
+    try{Object last=resizeRow(d,dr,new float[]{69,31,128,34,70});
+    if(last!=null){out.set(i+3,last);bottom=true;}}catch(Throwable ignored){/* Keep verified third row even if the native bottom model differs. */}
    }
    if(!reported){reported=true;Log.i("GlassBoard","Phase2 reference QWERTY widths applied; compatible bottom row="+bottom);}
    return out;

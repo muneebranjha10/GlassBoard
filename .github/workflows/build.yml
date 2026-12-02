@@ -5,6 +5,9 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/build.yml'
+      - 'tests/**'
+      - 'build.gradle'
+      - 'settings.gradle'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +33,12 @@ jobs:
           javac -d /tmp/glassboard-tests app/src/main/java/com/s23hype/glassboard/ReferenceWidths.java tests/ReferenceWidthsCheck.java
           java -cp /tmp/glassboard-tests com.s23hype.glassboard.ReferenceWidthsCheck
       - run: gradle :app:assembleDebug --no-daemon
+      - name: Verify APK signature and package
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='com.s23hype.glassboard'"
+          unzip -p "$APK" assets/xposed_init | grep -Fx com.s23hype.glassboard.GlassHook
       - uses: actions/upload-artifact@v4
         with:
           name: GlassBoard-beta
