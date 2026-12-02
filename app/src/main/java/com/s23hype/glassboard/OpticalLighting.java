@@ -15,7 +15,7 @@ final class OpticalLighting extends Drawable {
   " float directional=max(0.0,dot(n,normalize(float2(-0.7,-1.0))));"+
   " float opposing=max(0.0,dot(n,normalize(float2(0.7,1.0))));"+
   " float2 uv=p/max(size,float2(1.0));"+
-  " float broad=exp(-pow((uv.y+uv.x*0.28-0.24)*3.6,2.0));"+
+  " float band=(uv.y+uv.x*0.28-0.24)*3.6; float broad=exp(-band*band);"+
   " float highlight=(pow(bend,2.0)*directional*0.20+broad*0.045)*strength;"+
   " float shadow=pow(bend,2.0)*opposing*0.07*strength;"+
   " float alpha=clamp(highlight+shadow,0.0,0.30);"+
