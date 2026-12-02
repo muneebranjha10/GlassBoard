@@ -62,9 +62,11 @@ public final class GlassHook implements IXposedHookLoadPackage {
  private static final class Session {
   final InputMethodService service;final Handler handler=new Handler(Looper.getMainLooper());
   final ContentObserver observer;boolean registered,visible,active,sem;
-  View input,decor,panel;Drawable original,installed;
+  View input,decor,panel;Drawable original,installed; Window glassWindow; int stockFormat; boolean formatChanged;
   final Map<View,Drawable> backgrounds=new IdentityHashMap<>();
   final Map<View,Drawable> replacements=new IdentityHashMap<>();
+  final Map<View,Drawable> keys=new IdentityHashMap<>();
+  final Map<View,Drawable> keyReplacements=new IdentityHashMap<>();
   final Map<ImageView,Drawable> images=new IdentityHashMap<>();
   int signature=Integer.MIN_VALUE;String last="";
   Config config=new Config(0,30,25,true);
@@ -109,9 +111,10 @@ public final class GlassHook implements IXposedHookLoadPackage {
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
     int sig=Objects.hash(config.mode,config.radius,config.opacity,System.identityHashCode(v),v.getWidth(),v.getHeight());
     if(v==panel&&active&&sig==signature&&v.getBackground()==installed){
-     clearLayers(v);return;
+     clearLayers(v);shadeKeys(v,v);return;
     }
     restore();panel=v;original=v.getBackground();
+    prepareWindow();
     float d=v.getResources().getDisplayMetrics().density;
     int r=Math.min(180,Math.round(config.radius*d*(config.mode==2?1.25f:config.mode==0?0.65f:1f)));
     float corner=18*d;
@@ -119,17 +122,15 @@ public final class GlassHook implements IXposedHookLoadPackage {
     sem=blur==null&&r>0&&samsungBlur(v,r,corner);
     boolean dark=(v.getResources().getConfiguration().uiMode&0x30)==0x20;
     int rgb=dark?0x101522:0xf0f4fa;
-    int a=Math.round(255*config.opacity/100f);if(config.mode==2)a=Math.max(a,75);
-    GradientDrawable tint=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{(Math.min(255,a+20)<<24)|rgb,(a<<24)|rgb});
+    int a=Math.round(255*config.opacity/100f*(config.mode==0?0.35f:config.mode==1?0.22f:0.65f));
+    GradientDrawable tint=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{(Math.min(255,a+(config.mode==0?12:3))<<24)|rgb,(a<<24)|rgb});
     tint.setCornerRadius(corner);
-    if(config.mode==0)tint.setStroke(Math.max(1,Math.round(d)),dark?0x80e0f0ff:0x99ffffff);
-    if(config.mode==2)tint.setStroke(Math.max(1,Math.round(d)),0x38ffffff);
     installed=blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint});
     int pl=v.getPaddingLeft(),pt=v.getPaddingTop(),pr=v.getPaddingRight(),pb=v.getPaddingBottom();
     v.setBackground(installed);v.setPadding(pl,pt,pr,pb);
-    clearLayers(v);
+    clearLayers(v);shadeKeys(v,v);
     active=true;signature=sig;
-    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
+    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
    }catch(Throwable e){report("render failure: "+e.getClass().getSimpleName());restore();}
   }
   String name(View v){try{return v.getResources().getResourceEntryName(v.getId());}catch(Throwable e){return v.getClass().getSimpleName();}}
@@ -179,7 +180,43 @@ public final class GlassHook implements IXposedHookLoadPackage {
    ColorDrawable clear=new ColorDrawable(Color.TRANSPARENT);
    replacements.put(v,clear);v.setBackground(clear);v.setPadding(l,t,r,b);
   }
+  void prepareWindow(){
+   try{
+    Window w=service.getWindow()==null?null:service.getWindow().getWindow();
+    if(w!=null){glassWindow=w;stockFormat=w.getAttributes().format;if(stockFormat!=PixelFormat.TRANSLUCENT){w.setFormat(PixelFormat.TRANSLUCENT);formatChanged=true;}}
+    // Remove only the stock IME window fill; never alter app windows or touch regions.
+    if(decor!=null&&decor!=panel)stripFill(decor);
+   }catch(Throwable ignored){}
+  }
+  void shadeKeys(View root,View node){
+   if(node!=root&&usable(node)&&!(node instanceof ViewGroup)&&!(node instanceof EditText)){
+    String n=name(node).toLowerCase(java.util.Locale.ROOT);
+    String cl=node.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+    float d=node.getResources().getDisplayMetrics().density;
+    boolean size=node.getWidth()>=18*d&&node.getWidth()<root.getWidth()*0.72f&&node.getHeight()>=23*d&&node.getHeight()<=root.getHeight()*0.35f;
+    boolean isKey=n.contains("key")||cl.contains("keyview")||node instanceof TextView;
+    Drawable bg=node.getBackground();
+    if(size&&isKey&&bg!=null&&bg!=keyReplacements.get(node)&&!replacements.containsKey(node)){
+     try{
+      Drawable.ConstantState cs=bg.getConstantState();
+      if(cs!=null){
+       Drawable copy=cs.newDrawable(node.getResources()).mutate();
+       copy.setState(bg.getState());copy.setLevel(bg.getLevel());
+       copy.setAlpha(config.mode==0?80:config.mode==1?105:145);
+       keys.put(node,bg);keyReplacements.put(node,copy);
+       int l=node.getPaddingLeft(),t=node.getPaddingTop(),r=node.getPaddingRight(),b=node.getPaddingBottom();
+       node.setBackground(copy);node.setPadding(l,t,r,b);
+      }
+     }catch(Throwable ignored){}
+    }
+   }
+   if(node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
+  }
   void restore(){
+   for(Map.Entry<View,Drawable> e:keys.entrySet())try{View v=e.getKey();if(v.getBackground()==keyReplacements.get(v)){int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);}}catch(Throwable ignored){}
+   keys.clear();keyReplacements.clear();
+   if(formatChanged&&glassWindow!=null)try{if(glassWindow.getAttributes().format==PixelFormat.TRANSLUCENT)glassWindow.setFormat(stockFormat);}catch(Throwable ignored){}
+   glassWindow=null;formatChanged=false;
    if(panel!=null){try{if(sem)clearSamsung(panel);if(panel.getBackground()==installed)panel.setBackground(original);}catch(Throwable ignored){}}
    for(Map.Entry<View,Drawable> e:backgrounds.entrySet())try{if(e.getKey().getBackground()==replacements.get(e.getKey())){View v=e.getKey();int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);}}catch(Throwable ignored){}
    for(Map.Entry<ImageView,Drawable> e:images.entrySet())try{if(e.getKey().getDrawable()==null)e.getKey().setImageDrawable(e.getValue());}catch(Throwable ignored){}
