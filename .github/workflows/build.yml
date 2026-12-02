@@ -24,6 +24,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Verify reference width invariants
+        run: |
+          mkdir -p /tmp/glassboard-tests
+          javac -d /tmp/glassboard-tests app/src/main/java/com/s23hype/glassboard/ReferenceWidths.java tests/ReferenceWidthsCheck.java
+          java -cp /tmp/glassboard-tests com.s23hype.glassboard.ReferenceWidthsCheck
       - run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
