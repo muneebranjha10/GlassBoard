@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
   page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(22),dp(25),dp(22),dp(30));sc.addView(page);setContentView(sc);
   add(text("G L A S S B O A R D",13,accent),0);
   TextView title=text("Make it glass.",36,ink);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(title,8);
-  add(text("Native Samsung Keyboard  ·  0.2 beta",14,muted),6);
+  add(text("Native Samsung Keyboard  ·  0.3 beta",14,muted),6);
   Switch enable=new Switch(this);enable.setText("Enable GlassBoard");enable.setTextColor(ink);enable.setChecked(prefs.getBoolean("enabled",true));add(enable,25);enable.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("enabled",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
   String[] names={"Liquid Glass","Live Blur","Frosted Glass"};
   String[] desc={"Clear tint · luminous edge","Live background diffusion","Soft matte · stronger diffusion"};

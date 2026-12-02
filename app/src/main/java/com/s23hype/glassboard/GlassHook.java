@@ -18,7 +18,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
  private static final String SERVICE=PKG+".service.HoneyBoardService";
  private static final Uri CONFIG=Uri.parse("content://com.s23hype.glassboard.theme/style");
  private static final Map<InputMethodService,Session> sessions=new WeakHashMap<>();
- private static void log(String s){XposedBridge.log("GlassBoard: "+s);}
+ private static void log(String s){android.util.Log.i("GlassBoard",s);XposedBridge.log("GlassBoard: "+s);}
  public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp){
   if(!PKG.equals(lp.packageName))return;
   Class<?> c=XposedHelpers.findClassIfExists(SERVICE,lp.classLoader);
@@ -64,6 +64,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
   final ContentObserver observer;boolean registered,visible,active,sem;
   View input,decor,panel;Drawable original,installed;
   final Map<View,Drawable> backgrounds=new IdentityHashMap<>();
+  final Map<View,Drawable> replacements=new IdentityHashMap<>();
   final Map<ImageView,Drawable> images=new IdentityHashMap<>();
   int signature=Integer.MIN_VALUE;String last="";
   Config config=new Config(0,30,25,true);
@@ -94,7 +95,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    // Actual resource names confirmed in the supplied Samsung APK. Locate within the IME window,
    // not its full-screen decor, so the floating panel keeps its own bounds.
    for(View base:new View[]{decor,input}){
-    for(String name:new String[]{"layout_honeyboard_inner","layout_honeyboard","keyboard_view_holder_shell","keyboard_view_holder"}){
+    for(String name:new String[]{"keyboard_view_holder_shell","layout_honeyboard_inner","layout_honeyboard","keyboard_view_holder"}){
      View v=find(base,name);if(usable(v))return v;
     }
    }
@@ -124,22 +125,29 @@ public final class GlassHook implements IXposedHookLoadPackage {
     if(config.mode==0)tint.setStroke(Math.max(1,Math.round(d)),dark?0x80e0f0ff:0x99ffffff);
     if(config.mode==2)tint.setStroke(Math.max(1,Math.round(d)),0x38ffffff);
     installed=blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint});
-    v.setBackground(installed);
+    int pl=v.getPaddingLeft(),pt=v.getPaddingTop(),pr=v.getPaddingRight(),pb=v.getPaddingBottom();
+    v.setBackground(installed);v.setPadding(pl,pt,pr,pb);
     clearLayers(v);
     active=true;signature=sig;
-    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" settings="+(c!=null?"connected":"defaults"));
+    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
    }catch(Throwable e){report("render failure: "+e.getClass().getSimpleName());restore();}
   }
   String name(View v){try{return v.getResources().getResourceEntryName(v.getId());}catch(Throwable e){return v.getClass().getSimpleName();}}
   void clearLayers(View root){
+   // Walk visible structural layers instead of assuming backgrounds are direct children.
+   strip(root,root);
+   for(ViewParent p=root.getParent();p instanceof View;p=p.getParent()){
+    View parent=(View)p;
+    if(parent==decor||parent.getWidth()>root.getWidth()*1.25f||parent.getHeight()>root.getHeight()*1.35f)break;
+    if(parent.getWidth()>=root.getWidth()*0.9f&&parent.getHeight()>=root.getHeight()*0.8f)stripFill(parent);
+   }
+
    for(String n:new String[]{"keyboard_background","keyboard_background_image","layout_body_wrapper","layout_body","body_layout","layout_honey_frame"}){
     View v=find(root,n);
     if(v==null||v==root)continue;
     Drawable bg=v.getBackground();
     if(bg!=null){
-     if(!backgrounds.containsKey(v))backgrounds.put(v,bg);
-     else backgrounds.put(v,bg);
-     v.setBackground(null);
+     if(!replacements.containsKey(v)||bg!=replacements.get(v))stripFill(v);
     }
     if(n.equals("keyboard_background")&&v instanceof ImageView){
      ImageView im=(ImageView)v;Drawable image=im.getDrawable();
@@ -147,11 +155,35 @@ public final class GlassHook implements IXposedHookLoadPackage {
     }
    }
   }
+  void strip(View root,View node){
+   if(node!=root&&usable(node)){
+    String n=name(node).toLowerCase(java.util.Locale.ROOT);
+    boolean large=node.getWidth()>=root.getWidth()*0.72f&&node.getHeight()>=root.getHeight()*0.10f;
+    boolean safe=node instanceof ViewGroup||n.contains("background")||n.contains("body")||n.contains("holder")||n.contains("toolbar");
+    if(large&&safe&&!(node instanceof android.widget.EditText)){
+     stripFill(node);
+     if(node instanceof ImageView&&n.contains("background")){
+      ImageView im=(ImageView)node;
+      if(im.getDrawable()!=null){images.put(im,im.getDrawable());im.setImageDrawable(null);}
+     }
+    }
+   }
+   if(node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)strip(root,g.getChildAt(i));}
+  }
+  void stripFill(View v){
+   Drawable bg=v.getBackground();
+   if(bg==null||bg==replacements.get(v)||bg instanceof RippleDrawable)return;
+   backgrounds.put(v,bg);
+   // Preserve the background's padding: replacing it must not change keyboard geometry.
+   int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();
+   ColorDrawable clear=new ColorDrawable(Color.TRANSPARENT);
+   replacements.put(v,clear);v.setBackground(clear);v.setPadding(l,t,r,b);
+  }
   void restore(){
    if(panel!=null){try{if(sem)clearSamsung(panel);if(panel.getBackground()==installed)panel.setBackground(original);}catch(Throwable ignored){}}
-   for(Map.Entry<View,Drawable> e:backgrounds.entrySet())try{if(e.getKey().getBackground()==null)e.getKey().setBackground(e.getValue());}catch(Throwable ignored){}
+   for(Map.Entry<View,Drawable> e:backgrounds.entrySet())try{if(e.getKey().getBackground()==replacements.get(e.getKey())){View v=e.getKey();int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);}}catch(Throwable ignored){}
    for(Map.Entry<ImageView,Drawable> e:images.entrySet())try{if(e.getKey().getDrawable()==null)e.getKey().setImageDrawable(e.getValue());}catch(Throwable ignored){}
-   backgrounds.clear();images.clear();panel=null;original=null;installed=null;signature=Integer.MIN_VALUE;active=false;sem=false;
+   backgrounds.clear();replacements.clear();images.clear();panel=null;original=null;installed=null;signature=Integer.MIN_VALUE;active=false;sem=false;
   }
  }
  static Drawable compositorBlur(View v,int radius,float corner){
