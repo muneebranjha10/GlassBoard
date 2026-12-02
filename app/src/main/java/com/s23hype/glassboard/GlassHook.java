@@ -29,7 +29,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
   log("loaded "+lp.processName);
   installPalette();
   installNumberRow();
-  KeyGeometry.install(lp.classLoader,()->{Config c=palette;return c!=null&&c.enabled&&c.geometry;});
+  KeyGeometry.install(lp.classLoader,()->{Config settings=palette;return settings!=null&&settings.enabled&&settings.geometry;});
   try{XposedBridge.hookAllMethods(c,"onCreate",new XC_MethodHook(){protected void beforeHookedMethod(MethodHookParam p){try{palette=Config.read((Context)p.thisObject);}catch(Throwable ignored){}}});}catch(Throwable ignored){}
   for(String method:new String[]{"onCreateInputView","setInputView","onStartInputView","onWindowShown","onConfigurationChanged","updateViewMessage"}){
    try{int n=XposedBridge.hookAllMethods(c,method,new XC_MethodHook(){
@@ -201,10 +201,10 @@ public final class GlassHook implements IXposedHookLoadPackage {
     Config c=Config.read(service);if(c!=null){config=c;palette=c;}
     if(!config.enabled){KeyGeometry.sync(false,null);restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
-    KeyGeometry.sync(config.geometry,v);
+    if(!config.geometry)KeyGeometry.sync(false,null);
     int sig=Objects.hash(config.mode,config.radius,config.opacity,config.optics,config.toolbar,config.keyBlur,config.keyRadius,config.hideNumbers,config.geometry,System.identityHashCode(v),v.getWidth(),v.getHeight());
     if(v==panel&&active&&sig==signature&&v.getBackground()==installed){
-     clearLayers(v);shadeKeys(v,v);styleToolbar(v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" keyBlurRegions="+keyRegions+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
+     clearLayers(v);shadeKeys(v,v);styleToolbar(v);KeyGeometry.sync(config.geometry,v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" keyBlurRegions="+keyRegions+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
     }
     restore();panel=v;original=v.getBackground();
     prepareWindow();
@@ -222,7 +222,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     installed=withOptics(installed,corner, false);
     int pl=v.getPaddingLeft(),pt=v.getPaddingTop(),pr=v.getPaddingRight(),pb=v.getPaddingBottom();
     v.setBackground(installed);v.setPadding(pl,pt,pr,pb);
-    clearLayers(v);shadeKeys(v,v);styleToolbar(v);
+    clearLayers(v);shadeKeys(v,v);styleToolbar(v);KeyGeometry.sync(config.geometry,v);
     active=true;signature=sig;
     report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" crossWindowBlur="+crossWindow()+" paletteHits="+colorHits.get()+" toolbar="+toolbarOriginal.size()+" optics="+config.optics+" keyBlurRegions="+keyRegions+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
    }catch(Throwable e){report("render failure: "+e.getClass().getSimpleName());restore();}
@@ -292,7 +292,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     boolean isKey=n.contains("key")||cl.contains("keyview")||node instanceof TextView;
     boolean realKey=(n.contains("key")||cl.contains("keyview"))&&!n.contains("toolbar")&&!n.contains("candidate")&&!n.contains("suggestion");
     Drawable bg=node.getBackground();
-    if(size&&isKey&&bg!=null&&bg!=keyReplacements.get(node)&&!replacements.containsKey(node)){
+    if(size&&isKey&&bg!=null&&KeyGeometry.unwrap(bg)!=keyReplacements.get(node)&&!KeyGeometry.isWrapped(bg)&&!replacements.containsKey(node)){
      try{
       Drawable.ConstantState cs=bg.getConstantState();
       if(cs!=null){
@@ -370,6 +370,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
    if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)styleToolbarIcons(g.getChildAt(i));}
   }
   void restore(){
+   // Geometry is the outermost wrapper; detach it before restoring the underlying glass layers.
+   KeyGeometry.sync(false,null);
    for(Map.Entry<View,Drawable> e:toolbarOriginal.entrySet())try{
     View v=e.getKey();if(v.getBackground()==toolbarReplacement.get(v)){
      int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);

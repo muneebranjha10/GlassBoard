@@ -4,6 +4,7 @@ import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.view.View;
+import android.view.ViewParent;
 import java.util.*;
 import de.robv.android.xposed.*;
 
@@ -31,13 +32,8 @@ final class KeyGeometry {
       if(!(o instanceof View))return;
       View key=(View)o;seen.put(key,Boolean.TRUE);
       if(!enabled.get()){restore(key);return;}
-      if(key.getBackground() instanceof Shape) return;
-      Drawable bg=key.getBackground();
-      if(nativeKey(key,bg)){
-       // Conservative initial insets until actual neighboring slots are measured.
-       float d=key.getResources().getDisplayMetrics().density;
-       apply(key,Math.round(1.5f*d),Math.round(2.5f*d));
-      }
+      // Register only. Session.refresh applies geometry AFTER the blur/tint/lighting
+      // layers are installed, so those layers retain their original ownership.
      }catch(Throwable ignored){}
     }
    });
@@ -45,8 +41,11 @@ final class KeyGeometry {
   }catch(Throwable e){android.util.Log.i("GlassBoard","Phase1: binding unavailable "+e.getClass().getSimpleName());}
  }
  static boolean isKey(View v){return seen.containsKey(v);}
- static boolean nativeKey(View v,Drawable d){
-  if(!(d instanceof LayerDrawable))return false;
+ static boolean isWrapped(Drawable d){return d instanceof Shape;}
+ static Drawable unwrap(Drawable d){return d instanceof Shape?((Shape)d).source:d;}
+ static boolean nativeKey(View v,Drawable d){return nativeKey(v,unwrap(d),0);}
+ private static boolean nativeKey(View v,Drawable d,int depth){
+  if(depth>4||!(d instanceof LayerDrawable))return false;
   LayerDrawable l=(LayerDrawable)d;
   for(int i=0;i<l.getNumberOfLayers();i++){
    try{
@@ -55,7 +54,14 @@ final class KeyGeometry {
     String n=v.getResources().getResourceEntryName(id);
     if(("key_background".equals(n)||"key_background_inner".equals(n)||"key_background_stroke".equals(n))&&l.getDrawable(i) instanceof GradientDrawable)return true;
    }catch(Throwable ignored){}
+   // Existing key blur/lighting wraps the native layered key background.
+   if(nativeKey(v,l.getDrawable(i),depth+1))return true;
   }
+  return false;
+ }
+ private static boolean within(View v,View panel){
+  if(v==panel)return true;
+  for(ViewParent p=v.getParent();p instanceof View;p=p.getParent())if(p==panel)return true;
   return false;
  }
  static void sync(boolean enabled,View panel){
@@ -64,7 +70,7 @@ final class KeyGeometry {
   ArrayList<Slot> slots=new ArrayList<>();
   View root=panel.getRootView();
   for(View v:new ArrayList<>(seen.keySet())){
-   if(v==null||!v.isAttachedToWindow()||!v.isShown()||v.getRootView()!=root||v.getWidth()<=0||v.getHeight()<=0)continue;
+   if(v==null||!v.isAttachedToWindow()||!v.isShown()||v.getRootView()!=root||!within(v,panel)||v.getWidth()<=0||v.getHeight()<=0)continue;
    Drawable bg=v.getBackground();
    if(bg instanceof Shape||nativeKey(v,bg))slots.add(new Slot(v));
   }
