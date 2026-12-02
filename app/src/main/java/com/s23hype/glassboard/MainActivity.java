@@ -23,8 +23,10 @@ public final class MainActivity extends Activity {
   page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(22),dp(25),dp(22),dp(30));sc.addView(page);setContentView(sc);
   add(text("G L A S S B O A R D",13,accent),0);
   TextView title=text("Make it glass.",36,ink);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(title,8);
-  add(text("Native Samsung Keyboard  ·  1.2.1 audited preview",14,muted),6);
+  add(text("Native Samsung Keyboard  ·  1.2.2 reference corrections",14,muted),6);
   Switch enable=new Switch(this);enable.setText("Enable GlassBoard");enable.setTextColor(ink);enable.setChecked(prefs.getBoolean("enabled",true));add(enable,25);enable.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("enabled",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
+  Button preset=new Button(this);preset.setText("Apply approved reference style");add(preset,14);
+  preset.setOnClickListener(v->{prefs.edit().putBoolean("enabled",true).putInt("mode",3).putBoolean("geometry",true).putBoolean("reference_layout",true).putBoolean("hide_numbers",true).putBoolean("toolbar",true).putBoolean("ios_font",false).putBoolean("ios_emoji",true).putBoolean("key_blur",false).putInt("opacity",45).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);Toast.makeText(this,"Reference style applied. Restart Samsung Keyboard.",Toast.LENGTH_LONG).show();recreate();});
   String[] names={"Liquid Glass","Live Blur","Frosted Glass","Champagne Glass"};
   String[] desc={"Clear glass · optional optical lighting","Live background diffusion","Soft matte · stronger diffusion","Video-inspired warm glass · compact QWERTY"};
   for(int i=0;i<4;i++){final int index=i;TextView t=text(names[i]+"\n"+desc[i],17,ink);t.setPadding(dp(19),dp(17),dp(19),dp(17));t.setLineSpacing(dp(5),1);modes[i]=t;add(t,10);t.setOnClickListener(v->{save("mode",index);refresh();});}
@@ -39,7 +41,7 @@ public final class MainActivity extends Activity {
   add(text("PHASE 3 · TYPOGRAPHY",12,accent),22);
   toggle("Use installed iOS-style font","ios_font",false);
   toggle("Use installed color emoji font","ios_emoji",false);
-  add(text("Uses the fonts already mounted by your own font module, where supported. No font files bundled. Stock fonts remain available; custom-drawn or image emoji may be unaffected.",12,muted),6);
+  add(text("Uses the fonts already mounted by your own font module, where supported. The Champagne reference preset uses lighter key lettering instead of the heavy local text font. No font files bundled. Stock fonts remain available; custom-drawn or image emoji may be unaffected.",12,muted),6);
   add(text("KEY SURFACES",12,accent),20);
   toggle("Individual key live blur (experimental)","key_blur",false);
   slider("Key blur radius","key_radius",50,18);

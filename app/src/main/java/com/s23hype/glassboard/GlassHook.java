@@ -29,6 +29,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
   log("loaded "+lp.processName);
   installPalette();
   installNumberRow();
+  ReferenceLook.install(lp.classLoader,()->{Config c2=palette;return c2!=null&&c2.enabled&&c2.referenceLayout&&c2.mode==3;});
   ReferenceLayout.install(lp.classLoader,()->{Config settings=palette;return settings!=null&&settings.enabled&&settings.referenceLayout;});
   KeyGeometry.install(lp.classLoader,()->{Config settings=palette;return settings!=null&&settings.enabled&&(settings.geometry||settings.referenceLayout);});
   try{hookNearest(c,"onCreate",new XC_MethodHook(){protected void beforeHookedMethod(MethodHookParam p){if(!c.isInstance(p.thisObject))return;try{Config loaded=Config.read((Context)p.thisObject);if(loaded!=null)palette=loaded;}catch(Throwable ignored){}}});}catch(Throwable ignored){}
@@ -216,7 +217,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     if(!visible)return;
     Config c=Config.read(service);if(c!=null){config=c;palette=c;}
     // A typography failure must never tear down a working blur surface.
-    try{NativeTypography.sync(decor,config.enabled&&config.iosFont,config.enabled&&config.iosEmoji);}catch(Throwable e){log("typography fallback: "+e.getClass().getSimpleName());}
+    try{NativeTypography.sync(decor,config.enabled&&config.iosFont&&!(config.referenceLayout&&config.mode==3),config.enabled&&config.iosEmoji);}catch(Throwable e){log("typography fallback: "+e.getClass().getSimpleName());}
     if(!config.enabled){KeyGeometry.sync(false,null);restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
     if(!config.geometry&&!config.referenceLayout)KeyGeometry.sync(false,null);
@@ -233,7 +234,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     sem=blur==null&&r>0&&samsungBlur(v,r,corner);
     boolean dark=(v.getResources().getConfiguration().uiMode&0x30)==0x20;
     int rgb=config.mode==3?0x211c16:dark?0x101522:0xf0f4fa;
-    int a=Math.round(255*config.opacity/100f*(config.mode==3?0.30f:config.mode==0?0.35f:config.mode==1?0.22f:0.65f));
+    int a=Math.round(255*config.opacity/100f*(config.mode==3?(config.referenceLayout?0.85f:0.30f):config.mode==0?0.35f:config.mode==1?0.22f:0.65f));
     GradientDrawable tint=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{(Math.min(255,a+(config.mode==0?12:3))<<24)|rgb,(a<<24)|rgb});
     tint.setCornerRadius(corner);
     installed=blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint});
@@ -342,7 +343,9 @@ public final class GlassHook implements IXposedHookLoadPackage {
       if(cs!=null){
        Drawable copy=cs.newDrawable(node.getResources()).mutate();
        copy.setState(bg.getState());copy.setLevel(bg.getLevel());
-       copy.setAlpha(config.keyBlur&&realKey?55:config.mode==3?220:config.mode==0?80:config.mode==1?105:145);
+       boolean reference=config.referenceLayout&&config.mode==3&&boundKey;
+       copy.setAlpha(reference?255:config.keyBlur&&realKey?55:config.mode==3?220:config.mode==0?80:config.mode==1?105:145);
+       if(reference)ReferenceLook.colorNativeLayers(node,copy,ReferenceLook.isSearchKey(node),0);
        float corner=Math.min((config.mode==3?12:10)*d,node.getHeight()*0.32f);
        Drawable surface=copy;
        // Limit compositor regions; native canvas-drawn keys still show the shared live backdrop.
