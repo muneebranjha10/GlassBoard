@@ -50,9 +50,10 @@ final class KeyGeometry {
   for(int i=0;i<l.getNumberOfLayers();i++){
    try{
     int id=l.getId(i);
-    if(!PKG.equals(v.getResources().getResourcePackageName(id)))continue;
-    String n=v.getResources().getResourceEntryName(id);
-    if(("key_background".equals(n)||"key_background_inner".equals(n)||"key_background_stroke".equals(n))&&l.getDrawable(i) instanceof GradientDrawable)return true;
+    if(id>0&&PKG.equals(v.getResources().getResourcePackageName(id))){
+     String n=v.getResources().getResourceEntryName(id);
+     if(("key_background".equals(n)||"key_background_inner".equals(n)||"key_background_stroke".equals(n))&&l.getDrawable(i) instanceof GradientDrawable)return true;
+    }
    }catch(Throwable ignored){}
    // Existing key blur/lighting wraps the native layered key background.
    if(nativeKey(v,l.getDrawable(i),depth+1))return true;
