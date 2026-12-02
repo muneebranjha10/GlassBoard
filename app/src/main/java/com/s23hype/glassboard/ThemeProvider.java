@@ -8,8 +8,8 @@ public final class ThemeProvider extends ContentProvider {
  public Cursor query(Uri u,String[] p,String s,String[] a,String sort){
   if(!URI.equals(u))return null;
   android.content.SharedPreferences prefs=getContext().getSharedPreferences("style",0);
-  MatrixCursor c=new MatrixCursor(new String[]{"mode","radius","opacity","enabled"});
-  c.addRow(new Object[]{prefs.getInt("mode",0),prefs.getInt("radius",30),prefs.getInt("opacity",25),prefs.getBoolean("enabled",true)?1:0});
+  MatrixCursor c=new MatrixCursor(new String[]{"mode","radius","opacity","enabled","optics","toolbar"});
+  c.addRow(new Object[]{prefs.getInt("mode",0),prefs.getInt("radius",30),prefs.getInt("opacity",25),prefs.getBoolean("enabled",true)?1:0,prefs.getInt("optics",0),prefs.getBoolean("toolbar",true)?1:0});
   return c;
  }
  public String getType(Uri u){return "vnd.android.cursor.item/vnd.glassboard.style";}

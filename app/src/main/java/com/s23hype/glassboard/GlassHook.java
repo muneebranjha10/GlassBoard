@@ -63,6 +63,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
    if(!PKG.equals(res.getResourcePackageName(id))||!"color".equals(res.getResourceTypeName(id)))return 0;
    String n=res.getResourceEntryName(id);
    if(n.contains("high_contrast"))return 0;
+   if(n.matches("(rp_toolbar_icon_bg_color|toolbar_expand_close_icon_background_color|rp_candidate_close_button_bg)(_[a-z0-9_]+)?"))role=5;
+   else if(n.matches("(rp_toolbar_background_color|rp_toolbar_expand_background_color|toolbar_background_color|toolbar_expand_background_color|smart_candidate_container_bg_color)(_[a-z0-9_]+)?"))role=6;
    if(n.matches("(keyboard_background|floating_keyboard_border_active_color|text_key_background|function_key_background|number_key_background|phonetic_key_background|shift_key_background|normal_key_background|pressed_key_background|ctrl_key_pressed_background)(_[a-z0-9_]+)?")){
     if(n.contains("image")||n.contains("elevation"))role=0;
     else if(n.contains("stroke")||n.contains("border"))role=3;
@@ -74,9 +76,10 @@ public final class GlassHook implements IXposedHookLoadPackage {
   return role;
  }
  private static int shade(int color,int role,Config c){
+  if((role==5||role==6)&&!c.toolbar)return color;
   if(role==3)return color&0xffffff;
   if(Color.alpha(color)==0)return color;
-  int a=role==1?(c.mode==0?12:c.mode==1?8:40):role==4?115:(c.mode==0?48:c.mode==1?58:90);
+  int a=role==5?(c.mode==2?80:45):role==6?(c.mode==2?35:8):role==1?(c.mode==0?12:c.mode==1?8:40):role==4?115:(c.mode==0?48:c.mode==1?58:90);
   if(role==1)a=Math.round(a*c.opacity/25f);
   return (Math.min(Color.alpha(color),Math.min(255,a))<<24)|(color&0xffffff);
  }
@@ -119,11 +122,12 @@ public final class GlassHook implements IXposedHookLoadPackage {
   }catch(Throwable e){log("palette hooks: "+e.getClass().getSimpleName());}
  }
  private static final class Config {
-  final int mode,radius,opacity;final boolean enabled;
-  Config(int m,int r,int o,boolean e){mode=Math.max(0,Math.min(2,m));radius=Math.max(0,Math.min(100,r));opacity=Math.max(0,Math.min(75,o));enabled=e;}
+  final int mode,radius,opacity,optics;final boolean enabled,toolbar;
+  Config(int m,int r,int o,boolean e){this(m,r,o,e,0,true);}
+  Config(int m,int r,int o,boolean e,int optical,boolean bar){mode=Math.max(0,Math.min(2,m));radius=Math.max(0,Math.min(100,r));opacity=Math.max(0,Math.min(75,o));enabled=e;optics=Math.max(0,Math.min(100,optical));toolbar=bar;}
   static Config read(Context c){
    try(Cursor cur=c.getContentResolver().query(CONFIG,null,null,null,null)){
-    if(cur!=null&&cur.moveToFirst())return new Config(cur.getInt(0),cur.getInt(1),cur.getInt(2),cur.getInt(3)!=0);
+    if(cur!=null&&cur.moveToFirst())return new Config(cur.getInt(0),cur.getInt(1),cur.getInt(2),cur.getInt(3)!=0,cur.getColumnCount()>4?cur.getInt(4):0,cur.getColumnCount()<=5||cur.getInt(5)!=0);
    }catch(Throwable ignored){}
    return null;
   }
@@ -136,6 +140,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
   final Map<View,Drawable> replacements=new IdentityHashMap<>();
   final Map<View,Drawable> keys=new IdentityHashMap<>();
   final Map<View,Drawable> keyReplacements=new IdentityHashMap<>();
+  final Map<View,Drawable> toolbarOriginal=new IdentityHashMap<>();
+  final Map<View,Drawable> toolbarReplacement=new IdentityHashMap<>();
   final Map<ImageView,Drawable> images=new IdentityHashMap<>();
   int signature=Integer.MIN_VALUE;String last="";
   Config config=new Config(0,30,25,true);
@@ -178,9 +184,9 @@ public final class GlassHook implements IXposedHookLoadPackage {
     Config c=Config.read(service);if(c!=null){config=c;palette=c;}
     if(!config.enabled){restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
-    int sig=Objects.hash(config.mode,config.radius,config.opacity,System.identityHashCode(v),v.getWidth(),v.getHeight());
+    int sig=Objects.hash(config.mode,config.radius,config.opacity,config.optics,config.toolbar,System.identityHashCode(v),v.getWidth(),v.getHeight());
     if(v==panel&&active&&sig==signature&&v.getBackground()==installed){
-     clearLayers(v);shadeKeys(v,v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
+     clearLayers(v);shadeKeys(v,v);styleToolbar(v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
     }
     restore();panel=v;original=v.getBackground();
     prepareWindow();
@@ -195,11 +201,12 @@ public final class GlassHook implements IXposedHookLoadPackage {
     GradientDrawable tint=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{(Math.min(255,a+(config.mode==0?12:3))<<24)|rgb,(a<<24)|rgb});
     tint.setCornerRadius(corner);
     installed=blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint});
+    installed=withOptics(installed,corner, false);
     int pl=v.getPaddingLeft(),pt=v.getPaddingTop(),pr=v.getPaddingRight(),pb=v.getPaddingBottom();
     v.setBackground(installed);v.setPadding(pl,pt,pr,pb);
-    clearLayers(v);shadeKeys(v,v);
+    clearLayers(v);shadeKeys(v,v);styleToolbar(v);
     active=true;signature=sig;
-    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" crossWindowBlur="+crossWindow()+" paletteHits="+colorHits.get()+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
+    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" crossWindowBlur="+crossWindow()+" paletteHits="+colorHits.get()+" toolbar="+toolbarOriginal.size()+" optics="+config.optics+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
    }catch(Throwable e){report("render failure: "+e.getClass().getSimpleName());restore();}
   }
   String crossWindow(){try{WindowManager wm=(WindowManager)service.getSystemService(Context.WINDOW_SERVICE);return String.valueOf(wm.isCrossWindowBlurEnabled());}catch(Throwable e){return "unknown";}}
@@ -273,16 +280,76 @@ public final class GlassHook implements IXposedHookLoadPackage {
        Drawable copy=cs.newDrawable(node.getResources()).mutate();
        copy.setState(bg.getState());copy.setLevel(bg.getLevel());
        copy.setAlpha(config.mode==0?80:config.mode==1?105:145);
-       keys.put(node,bg);keyReplacements.put(node,copy);
+       Drawable styled=withOptics(copy,Math.min(10*d,node.getHeight()*0.25f),true);
+       keys.put(node,bg);keyReplacements.put(node,styled);
        int l=node.getPaddingLeft(),t=node.getPaddingTop(),r=node.getPaddingRight(),b=node.getPaddingBottom();
-       node.setBackground(copy);node.setPadding(l,t,r,b);
+       node.setBackground(styled);node.setPadding(l,t,r,b);
       }
      }catch(Throwable ignored){}
     }
    }
    if(node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
   }
+  Drawable withOptics(Drawable base,float corner,boolean key){
+   if(config.mode!=0||config.optics==0||Build.VERSION.SDK_INT<33)return base;
+   try{return new LayerDrawable(new Drawable[]{base,new OpticalLighting(corner,config.optics/100f,key)});}
+   catch(Throwable e){report("optical shader unavailable: "+e.getClass().getSimpleName());return base;}
+  }
+  boolean inside(View v,View ancestor){
+   for(ViewParent p=v.getParent();p instanceof View;p=p.getParent())if(p==ancestor)return true;
+   return false;
+  }
+  void setToolbarBackground(View v,Drawable d){
+   if(v.getBackground()==toolbarReplacement.get(v)&&toolbarReplacement.containsKey(v))return;
+   toolbarOriginal.put(v,v.getBackground());toolbarReplacement.put(v,d);
+   int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();
+   v.setBackground(d);v.setPadding(l,t,r,b);
+  }
+  void styleToolbar(View root){
+   if(!config.toolbar||decor==null)return;
+   // These IDs are in HoneyBoard resources. Draw one shared backdrop for a toolbar
+   // outside the main panel, and keep all icon glyphs untouched.
+   View bar=null;
+   for(String id:new String[]{"toolbar_background_layout","toolbar_container","toolbar_button_container","candidate_container"}){
+    View v=find(decor,id);if(!usable(v)||v==root||inside(root,v))continue;
+    if(v.getWidth()<root.getWidth()*0.5f||v.getHeight()>root.getHeight()*0.45f)continue;
+    bar=v;break;
+   }
+   if(bar!=null&&!inside(bar,root)){
+    int[] a=new int[2],b=new int[2];root.getLocationInWindow(a);bar.getLocationInWindow(b);
+    boolean near=b[0]<a[0]+root.getWidth()&&b[0]+bar.getWidth()>a[0]&&Math.abs((b[1]+bar.getHeight())-a[1])<bar.getHeight()*2;
+    if(near&&!toolbarReplacement.containsKey(bar)){
+     float d=bar.getResources().getDisplayMetrics().density;
+     Drawable blur=config.radius>0?compositorBlur(bar,Math.min(180,Math.round(config.radius*d)),12*d):null;
+     GradientDrawable tint=new GradientDrawable();tint.setColor(0x15181820);tint.setCornerRadius(12*d);
+     setToolbarBackground(bar,withOptics(blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint}),12*d,false));
+    }
+   }
+   if(bar!=null)styleToolbarIcons(bar);
+  }
+  void styleToolbarIcons(View v){
+   if(!usable(v))return;
+   String n=name(v);
+   boolean icon=n.equals("toolbar_main_button")||n.equals("toolbar_emoji_button")||n.equals("toolbar_language_change_button")||n.equals("toolbar_backspace_button")||n.equals("toolbar_keyboard_button")||n.equals("toolbar_item_container")||n.equals("candidate_close_button")||n.equals("candidate_expand_button")||n.equals("suggestion_icon_button");
+   Drawable bg=v.getBackground();
+   if(icon&&!toolbarReplacement.containsKey(v)&&!keys.containsKey(v)&&!replacements.containsKey(v)&&bg!=null&&bg.getConstantState()!=null){
+    float d=v.getResources().getDisplayMetrics().density;
+    if(v.getWidth()<=100*d&&v.getHeight()<=80*d){
+     try{
+      Drawable copy=bg.getConstantState().newDrawable(v.getResources()).mutate();copy.setAlpha(config.mode==2?140:85);
+      setToolbarBackground(v,withOptics(copy,Math.min(v.getWidth(),v.getHeight())*0.4f,true));
+     }catch(Throwable ignored){}
+    }
+   }
+   if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)styleToolbarIcons(g.getChildAt(i));}
+  }
   void restore(){
+   for(Map.Entry<View,Drawable> e:toolbarOriginal.entrySet())try{
+    View v=e.getKey();if(v.getBackground()==toolbarReplacement.get(v)){
+     int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);
+    }
+   }catch(Throwable ignored){}
+   toolbarOriginal.clear();toolbarReplacement.clear();
    for(Map.Entry<View,Drawable> e:keys.entrySet())try{View v=e.getKey();if(v.getBackground()==keyReplacements.get(v)){int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);}}catch(Throwable ignored){}
    keys.clear();keyReplacements.clear();
    if(formatChanged&&glassWindow!=null)try{if(glassWindow.getAttributes().format==PixelFormat.TRANSLUCENT)glassWindow.setFormat(stockFormat);}catch(Throwable ignored){}
