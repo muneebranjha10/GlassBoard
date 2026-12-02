@@ -198,7 +198,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
   void reloadConfig(){Config loaded=Config.read(service);if(loaded!=null){config=loaded;palette=loaded;}}
   void schedule(){handler.removeCallbacks(scan);if(visible)handler.postDelayed(scan,50);}
   void detachLayout(){if(decor!=null)try{decor.getViewTreeObserver().removeOnGlobalLayoutListener(layout);}catch(Throwable ignored){}}
-  void stop(){visible=false;handler.removeCallbacks(scan);handler.removeCallbacks(tick);try{NativeTypography.sync(null,false,false);}catch(Throwable ignored){}restore();}
+  void stop(){visible=false;handler.removeCallbacks(scan);handler.removeCallbacks(tick);try{NativeTypography.sync(null,false,false);ReferenceLook.sync(null,false);}catch(Throwable ignored){}restore();}
   void close(){try{stop();}finally{detachLayout();if(registered)try{service.getContentResolver().unregisterContentObserver(observer);}catch(Throwable ignored){}registered=false;decor=null;input=null;}}
   View find(View base,String name){if(base==null)return null;int id=service.getResources().getIdentifier(name,"id",PKG);return id==0?null:base.findViewById(id);}
   boolean usable(View v){return v!=null&&v.isAttachedToWindow()&&v.isShown()&&v.getWidth()>0&&v.getHeight()>0;}
@@ -217,7 +217,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     if(!visible)return;
     Config c=Config.read(service);if(c!=null){config=c;palette=c;}
     // A typography failure must never tear down a working blur surface.
-    try{NativeTypography.sync(decor,config.enabled&&config.iosFont&&!(config.referenceLayout&&config.mode==3),config.enabled&&config.iosEmoji);}catch(Throwable e){log("typography fallback: "+e.getClass().getSimpleName());}
+    try{NativeTypography.sync(decor,config.enabled&&config.iosFont&&!(config.referenceLayout&&config.mode==3),config.enabled&&config.iosEmoji);ReferenceLook.sync(decor,config.enabled&&config.referenceLayout&&config.mode==3);}catch(Throwable e){log("typography fallback: "+e.getClass().getSimpleName());}
     if(!config.enabled){KeyGeometry.sync(false,null);restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
     if(!config.geometry&&!config.referenceLayout)KeyGeometry.sync(false,null);
@@ -237,6 +237,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     int a=Math.round(255*config.opacity/100f*(config.mode==3?(config.referenceLayout?0.85f:0.30f):config.mode==0?0.35f:config.mode==1?0.22f:0.65f));
     GradientDrawable tint=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{(Math.min(255,a+(config.mode==0?12:3))<<24)|rgb,(a<<24)|rgb});
     tint.setCornerRadius(corner);
+    if(config.referenceLayout&&config.mode==3)tint.setStroke(Math.max(1,Math.round(0.7f*d)),0x70e2d9c4);
     installed=blur==null?tint:new LayerDrawable(new Drawable[]{blur,tint});
     installed=withOptics(installed,corner, false);
     int pl=v.getPaddingLeft(),pt=v.getPaddingTop(),pr=v.getPaddingRight(),pb=v.getPaddingBottom();
@@ -327,7 +328,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
   void shadeKeys(View root,View node){
    // HoneyBoard KeyViewBinding.keyView is a ConstraintLayout, not a leaf button.
    boolean trackedKey=KeyGeometry.isKey(node);
-   boolean boundKey=trackedKey&&KeyGeometry.nativeKey(node,node.getBackground());
+   boolean reference=config.referenceLayout&&config.mode==3&&trackedKey;
+   boolean boundKey=trackedKey&&(reference||KeyGeometry.nativeKey(node,node.getBackground()));
    if(node!=root&&usable(node)&&(!(node instanceof ViewGroup)||boundKey)&&!(node instanceof EditText)){
     String n=name(node).toLowerCase(java.util.Locale.ROOT);
     String cl=node.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
@@ -337,16 +339,16 @@ public final class GlassHook implements IXposedHookLoadPackage {
     boolean isKey=boundKey||(!trackedKey&&!toolbarLike&&(n.contains("key")||cl.contains("keyview")));
     boolean realKey=boundKey||((n.contains("key")||cl.contains("keyview"))&&!n.contains("toolbar")&&!n.contains("candidate")&&!n.contains("suggestion"));
     Drawable bg=node.getBackground();
-    if(size&&isKey&&bg!=null&&KeyGeometry.unwrap(bg)!=keyReplacements.get(node)&&!KeyGeometry.isWrapped(bg)&&!replacements.containsKey(node)&&!toolbarReplacement.containsKey(node)){
+    if(size&&isKey&&(bg!=null||reference)&&(!keyReplacements.containsKey(node)||KeyGeometry.unwrap(bg)!=keyReplacements.get(node))&&!KeyGeometry.isWrapped(bg)&&!replacements.containsKey(node)&&!toolbarReplacement.containsKey(node)){
      try{
-      Drawable.ConstantState cs=bg.getConstantState();
-      if(cs!=null){
-       Drawable copy=cs.newDrawable(node.getResources()).mutate();
-       copy.setState(bg.getState());copy.setLevel(bg.getLevel());
-       boolean reference=config.referenceLayout&&config.mode==3&&boundKey;
-       copy.setAlpha(reference?255:config.keyBlur&&realKey?55:config.mode==3?220:config.mode==0?80:config.mode==1?105:145);
-       if(reference)ReferenceLook.colorNativeLayers(node,copy,ReferenceLook.isSearchKey(node),0);
-       float corner=Math.min((config.mode==3?12:10)*d,node.getHeight()*0.32f);
+      Drawable.ConstantState cs=bg==null?null:bg.getConstantState();
+      if(reference||cs!=null){
+       // The registered native binding is the authority. Reference keys do not
+       // depend on cached Samsung color resources or drawable layer IDs.
+       Drawable copy=reference?ReferenceLook.surface(node,ReferenceLook.isSearchKey(node)):cs.newDrawable(node.getResources()).mutate();
+       if(bg!=null){copy.setState(bg.getState());copy.setLevel(bg.getLevel());}
+       if(!reference)copy.setAlpha(config.keyBlur&&realKey?55:config.mode==3?220:config.mode==0?80:config.mode==1?105:145);
+       float corner=Math.min((config.mode==3?9:10)*d,node.getHeight()*0.32f);
        Drawable surface=copy;
        // Limit compositor regions; native canvas-drawn keys still show the shared live backdrop.
        if(config.keyBlur&&realKey&&config.keyRadius>0&&(blurredKeys.contains(node)||blurredKeys.size()<64)){

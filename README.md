@@ -19,3 +19,6 @@ Lifecycle hooks find inherited implementations and filter to HoneyBoardService. 
 
 ## Historical port
 The separate `port/` experiment is not included in the active app build. It remains an archived GPL-3.0 GlassLayer-derived experiment with its original attribution and license; its last build failed because upstream dependencies required a newer SDK. Do not install it alongside the active module.
+
+## 1.2.3 reference rendering
+Reference mode uses a dedicated stateful key surface on verified native KeyViewBinding instances, rather than relying on Samsung's cached theme colors. Native label bindings style letters, numeric hints and the symbol-switch label; a recognized Search action can use a text drawable while retaining its original event. Native toolbar, actual language switch, and microphone action are not yet reconstructed. Exact output and hit areas require device verification.

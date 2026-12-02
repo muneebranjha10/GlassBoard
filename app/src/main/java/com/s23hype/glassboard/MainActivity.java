@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
   page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(22),dp(25),dp(22),dp(30));sc.addView(page);setContentView(sc);
   add(text("G L A S S B O A R D",13,accent),0);
   TextView title=text("Make it glass.",36,ink);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(title,8);
-  add(text("Native Samsung Keyboard  ·  1.2.2 reference corrections",14,muted),6);
+  add(text("Native Samsung Keyboard  ·  1.2.3 native reference surfaces",14,muted),6);
   Switch enable=new Switch(this);enable.setText("Enable GlassBoard");enable.setTextColor(ink);enable.setChecked(prefs.getBoolean("enabled",true));add(enable,25);enable.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("enabled",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
   Button preset=new Button(this);preset.setText("Apply approved reference style");add(preset,14);
   preset.setOnClickListener(v->{prefs.edit().putBoolean("enabled",true).putInt("mode",3).putBoolean("geometry",true).putBoolean("reference_layout",true).putBoolean("hide_numbers",true).putBoolean("toolbar",true).putBoolean("ios_font",false).putBoolean("ios_emoji",true).putBoolean("key_blur",false).putInt("opacity",45).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);Toast.makeText(this,"Reference style applied. Restart Samsung Keyboard.",Toast.LENGTH_LONG).show();recreate();});

@@ -46,6 +46,7 @@ final class KeyGeometry {
  static Drawable unwrap(Drawable d){return d instanceof Shape?((Shape)d).source:d;}
  static boolean nativeKey(View v,Drawable d){return nativeKey(v,unwrap(d),0);}
  private static boolean nativeKey(View v,Drawable d,int depth){
+  if(d instanceof ReferenceLook.Surface)return true;
   if(depth>4||!(d instanceof LayerDrawable))return false;
   LayerDrawable l=(LayerDrawable)d;
   for(int i=0;i<l.getNumberOfLayers();i++){

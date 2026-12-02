@@ -6,8 +6,8 @@ android {
   applicationId 'com.s23hype.glassboard'
   minSdk 29
   targetSdk 32
-  versionCode 14
-  versionName '1.2.2-reference'
+  versionCode 15
+  versionName '1.2.3-native-reference'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
