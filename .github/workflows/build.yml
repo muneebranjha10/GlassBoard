@@ -1,5 +1,10 @@
 name: Build GlassBoard APK
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 permissions:
   contents: read

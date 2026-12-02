@@ -17,6 +17,9 @@ public final class GlassHook implements IXposedHookLoadPackage {
  private static final String PKG="com.samsung.android.honeyboard";
  private static final String SERVICE=PKG+".service.HoneyBoardService";
  private static final Uri CONFIG=Uri.parse("content://com.s23hype.glassboard.theme/style");
+ private static volatile Config palette;
+ private static final java.util.concurrent.ConcurrentHashMap<Integer,Integer> colorRoles=new java.util.concurrent.ConcurrentHashMap<>();
+ private static final java.util.concurrent.atomic.AtomicInteger colorHits=new java.util.concurrent.atomic.AtomicInteger();
  private static final Map<InputMethodService,Session> sessions=new WeakHashMap<>();
  private static void log(String s){android.util.Log.i("GlassBoard",s);XposedBridge.log("GlassBoard: "+s);}
  public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp){
@@ -24,6 +27,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
   Class<?> c=XposedHelpers.findClassIfExists(SERVICE,lp.classLoader);
   if(c==null){log("HoneyBoardService missing");return;}
   log("loaded "+lp.processName);
+  installPalette();
+  try{XposedBridge.hookAllMethods(c,"onCreate",new XC_MethodHook(){protected void beforeHookedMethod(MethodHookParam p){try{palette=Config.read((Context)p.thisObject);}catch(Throwable ignored){}}});}catch(Throwable ignored){}
   for(String method:new String[]{"onCreateInputView","setInputView","onStartInputView","onWindowShown","onConfigurationChanged","updateViewMessage"}){
    try{int n=XposedBridge.hookAllMethods(c,method,new XC_MethodHook(){
     protected void afterHookedMethod(MethodHookParam p){
@@ -48,6 +53,70 @@ public final class GlassHook implements IXposedHookLoadPackage {
     }
    });}catch(Throwable ignored){}
   }
+ }
+ // Resource names extracted from the supplied HoneyBoard resources.arsc.
+ // Only fill / stroke color resources are modified; never glyph colors, input or app content.
+ private static int role(android.content.res.Resources res,int id){
+  Integer cached=colorRoles.get(id);if(cached!=null)return cached;
+  int role=0;
+  try{
+   if(!PKG.equals(res.getResourcePackageName(id))||!"color".equals(res.getResourceTypeName(id)))return 0;
+   String n=res.getResourceEntryName(id);
+   if(n.contains("high_contrast"))return 0;
+   if(n.matches("(keyboard_background|floating_keyboard_border_active_color|text_key_background|function_key_background|number_key_background|phonetic_key_background|shift_key_background|normal_key_background|pressed_key_background|ctrl_key_pressed_background)(_[a-z0-9_]+)?")){
+    if(n.contains("image")||n.contains("elevation"))role=0;
+    else if(n.contains("stroke")||n.contains("border"))role=3;
+    else if(n.startsWith("keyboard_background"))role=1;
+    else role=n.contains("pressed")?4:2;
+   }
+  }catch(Throwable ignored){}
+  if(colorRoles.size()<4096)colorRoles.putIfAbsent(id,role);
+  return role;
+ }
+ private static int shade(int color,int role,Config c){
+  if(role==3)return color&0xffffff;
+  if(Color.alpha(color)==0)return color;
+  int a=role==1?(c.mode==0?12:c.mode==1?8:40):role==4?115:(c.mode==0?48:c.mode==1?58:90);
+  if(role==1)a=Math.round(a*c.opacity/25f);
+  return (Math.min(Color.alpha(color),Math.min(255,a))<<24)|(color&0xffffff);
+ }
+ private static void installPalette(){
+  try{
+   XC_MethodHook colorHook=new XC_MethodHook(){
+    protected void afterHookedMethod(MethodHookParam p){
+     Config c=palette;
+     if(c==null||!c.enabled||p.hasThrowable()||p.args.length==0||!(p.args[0] instanceof Integer))return;
+     int role=role((android.content.res.Resources)p.thisObject,(Integer)p.args[0]);
+     if(role==0)return;
+     Object result=p.getResult();
+     if(result instanceof Integer){p.setResult(shade((Integer)result,role,c));colorHits.incrementAndGet();}
+     else if(result instanceof android.content.res.ColorStateList){
+      android.content.res.ColorStateList list=(android.content.res.ColorStateList)result;
+      if(!list.isStateful()){p.setResult(android.content.res.ColorStateList.valueOf(shade(list.getDefaultColor(),role,c)));colorHits.incrementAndGet();}
+      else if(android.os.Build.VERSION.SDK_INT>=31){
+       // Preserve selector states and their ordering.
+       try{
+        int[][] states=(int[][])XposedHelpers.callMethod(list,"getStates");
+        int[] colors=((int[])XposedHelpers.callMethod(list,"getColors")).clone();
+        for(int i=0;i<colors.length;i++)colors[i]=shade(colors[i],role,c);
+        p.setResult(new android.content.res.ColorStateList(states,colors));colorHits.incrementAndGet();
+       }catch(Throwable ignored){}
+      }
+     }
+    }
+   };
+   XposedBridge.hookAllMethods(android.content.res.Resources.class,"getColor",colorHook);
+   XposedBridge.hookAllMethods(android.content.res.Resources.class,"getColorStateList",colorHook);
+   XposedBridge.hookAllMethods(android.content.res.Resources.class,"getValue",new XC_MethodHook(){
+    protected void afterHookedMethod(MethodHookParam p){
+     Config c=palette;if(c==null||!c.enabled||p.hasThrowable()||p.args.length<2||!(p.args[0] instanceof Integer)||!(p.args[1] instanceof android.util.TypedValue))return;
+     int role=role((android.content.res.Resources)p.thisObject,(Integer)p.args[0]);if(role==0)return;
+     android.util.TypedValue v=(android.util.TypedValue)p.args[1];
+     if(v.type>=android.util.TypedValue.TYPE_FIRST_COLOR_INT&&v.type<=android.util.TypedValue.TYPE_LAST_COLOR_INT){v.data=shade(v.data,role,c);colorHits.incrementAndGet();}
+    }
+   });
+   log("Samsung theme palette hooks installed");
+  }catch(Throwable e){log("palette hooks: "+e.getClass().getSimpleName());}
  }
  private static final class Config {
   final int mode,radius,opacity;final boolean enabled;
@@ -97,7 +166,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    // Actual resource names confirmed in the supplied Samsung APK. Locate within the IME window,
    // not its full-screen decor, so the floating panel keeps its own bounds.
    for(View base:new View[]{decor,input}){
-    for(String name:new String[]{"keyboard_view_holder_shell","layout_honeyboard_inner","layout_honeyboard","keyboard_view_holder"}){
+    for(String name:new String[]{"layout_honeyboard_inner","keyboard_view_holder_shell","layout_honeyboard","keyboard_view_holder"}){
      View v=find(base,name);if(usable(v))return v;
     }
    }
@@ -106,12 +175,12 @@ public final class GlassHook implements IXposedHookLoadPackage {
   void refresh(){
    try{
     if(!visible)return;
-    Config c=Config.read(service);if(c!=null)config=c;
-    if(!config.enabled){restore();report("disabled");return;}
+    Config c=Config.read(service);if(c!=null){config=c;palette=c;}
+    if(!config.enabled){restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
     int sig=Objects.hash(config.mode,config.radius,config.opacity,System.identityHashCode(v),v.getWidth(),v.getHeight());
     if(v==panel&&active&&sig==signature&&v.getBackground()==installed){
-     clearLayers(v);shadeKeys(v,v);return;
+     clearLayers(v);shadeKeys(v,v);report("active panel="+name(v)+" paletteHits="+colorHits.get()+" keys="+keys.size()+" layers="+backgrounds.size()+" crossWindowBlur="+crossWindow());return;
     }
     restore();panel=v;original=v.getBackground();
     prepareWindow();
@@ -130,9 +199,10 @@ public final class GlassHook implements IXposedHookLoadPackage {
     v.setBackground(installed);v.setPadding(pl,pt,pr,pb);
     clearLayers(v);shadeKeys(v,v);
     active=true;signature=sig;
-    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
+    report("panel="+name(v)+" "+v.getWidth()+"x"+v.getHeight()+" blur="+(blur!=null?"compositor":sem?"Samsung":"unavailable / transparency only")+" crossWindowBlur="+crossWindow()+" paletteHits="+colorHits.get()+" translucentKeys="+keys.size()+" clearedLayers="+backgrounds.size()+" settings="+(c!=null?"connected":"defaults"));
    }catch(Throwable e){report("render failure: "+e.getClass().getSimpleName());restore();}
   }
+  String crossWindow(){try{WindowManager wm=(WindowManager)service.getSystemService(Context.WINDOW_SERVICE);return String.valueOf(wm.isCrossWindowBlurEnabled());}catch(Throwable e){return "unknown";}}
   String name(View v){try{return v.getResources().getResourceEntryName(v.getId());}catch(Throwable e){return v.getClass().getSimpleName();}}
   void clearLayers(View root){
    // Walk visible structural layers instead of assuming backgrounds are direct children.
@@ -230,9 +300,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
    Object blur=XposedHelpers.callMethod(root,"createBackgroundBlurDrawable");
    if(!(blur instanceof Drawable))return null;
    XposedHelpers.callMethod(blur,"setBlurRadius",radius);
-   try{XposedHelpers.callMethod(blur,"setCornerRadius",corner);}catch(Throwable e){
-    try{XposedHelpers.callMethod(blur,"setCornerRadius",corner,corner,corner,corner);}catch(Throwable ignored){}
-   }
+   try{XposedHelpers.callMethod(blur,"setAlpha",255);}catch(Throwable ignored){}
+   try{XposedHelpers.callMethod(blur,"setCornerRadius",corner,corner,corner,corner);}catch(Throwable e){try{XposedHelpers.callMethod(blur,"setCornerRadius",corner);}catch(Throwable ignored){}}
    return (Drawable)blur;
   }catch(Throwable e){return null;}
  }
