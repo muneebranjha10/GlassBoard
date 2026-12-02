@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <application android:label="GlassBoard" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/ic_glass" android:allowBackup="false">
+  <meta-data android:name="xposedmodule" android:value="true"/>
+  <meta-data android:name="xposeddescription" android:value="Native Samsung Keyboard glass styling by s23_hype"/>
+  <meta-data android:name="xposedminversion" android:value="82"/>
+  <meta-data android:name="xposedscope" android:resource="@array/xposed_scope"/>
+  <activity android:name=".MainActivity" android:exported="true">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+  <provider android:name=".ThemeProvider" android:authorities="com.s23hype.glassboard.theme" android:exported="true" android:grantUriPermissions="false"/>
+ </application>
+</manifest>
