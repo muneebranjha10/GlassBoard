@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
   page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(22),dp(25),dp(22),dp(30));sc.addView(page);setContentView(sc);
   add(text("G L A S S B O A R D",13,accent),0);
   TextView title=text("Make it glass.",36,ink);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(title,8);
-  add(text("Native Samsung Keyboard  ·  1.1 phase 2",14,muted),6);
+  add(text("Native Samsung Keyboard  ·  1.2 typography preview",14,muted),6);
   Switch enable=new Switch(this);enable.setText("Enable GlassBoard");enable.setTextColor(ink);enable.setChecked(prefs.getBoolean("enabled",true));add(enable,25);enable.setOnCheckedChangeListener((v,c)->{prefs.edit().putBoolean("enabled",c).apply();getContentResolver().notifyChange(ThemeProvider.URI,null);});
   String[] names={"Liquid Glass","Live Blur","Frosted Glass","Champagne Glass"};
   String[] desc={"Clear glass · optional optical lighting","Live background diffusion","Soft matte · stronger diffusion","Video-inspired warm glass · compact QWERTY"};
@@ -36,6 +36,10 @@ public final class MainActivity extends Activity {
   add(text("PHASE 2 · ENGLISH REFERENCE LAYOUT",12,accent),22);
   toggle("Reference QWERTY proportions (restart keyboard)","reference_layout",false);
   add(text("Automatically enables reference key shapes and requests no number row. Adjusts widths in recognized English QWERTY models only; retains native key actions. Restart Samsung Keyboard after changing.",12,muted),6);
+  add(text("PHASE 3 · TYPOGRAPHY",12,accent),22);
+  toggle("Use installed iOS-style font","ios_font",false);
+  toggle("Use installed color emoji font","ios_emoji",false);
+  add(text("Uses the fonts already mounted by your own font module, where supported. No font files bundled. Stock fonts remain available; custom-drawn or image emoji may be unaffected.",12,muted),6);
   add(text("KEY SURFACES",12,accent),20);
   toggle("Individual key live blur (experimental)","key_blur",false);
   slider("Key blur radius","key_radius",50,18);

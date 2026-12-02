@@ -140,12 +140,12 @@ public final class GlassHook implements IXposedHookLoadPackage {
   }catch(Throwable e){log("number-row hook unavailable: "+e.getClass().getSimpleName());}
  }
  private static final class Config {
-  final int mode,radius,opacity,optics,keyRadius;final boolean enabled,toolbar,keyBlur,hideNumbers,geometry,referenceLayout;
-  Config(int m,int r,int o,boolean e){this(m,r,o,e,0,true,false,18,false,false,false);}
-  Config(int m,int r,int o,boolean e,int optical,boolean bar,boolean kb,int kr,boolean hn,boolean geo,boolean layout){mode=Math.max(0,Math.min(3,m));radius=Math.max(0,Math.min(100,r));opacity=Math.max(0,Math.min(75,o));enabled=e;optics=Math.max(0,Math.min(100,optical));toolbar=bar;keyBlur=kb;keyRadius=Math.max(0,Math.min(50,kr));hideNumbers=hn;geometry=geo;referenceLayout=layout;}
+  final int mode,radius,opacity,optics,keyRadius;final boolean enabled,toolbar,keyBlur,hideNumbers,geometry,referenceLayout,iosFont,iosEmoji;
+  Config(int m,int r,int o,boolean e){this(m,r,o,e,0,true,false,18,false,false,false,false,false);}
+  Config(int m,int r,int o,boolean e,int optical,boolean bar,boolean kb,int kr,boolean hn,boolean geo,boolean layout,boolean font,boolean emoji){mode=Math.max(0,Math.min(3,m));radius=Math.max(0,Math.min(100,r));opacity=Math.max(0,Math.min(75,o));enabled=e;optics=Math.max(0,Math.min(100,optical));toolbar=bar;keyBlur=kb;keyRadius=Math.max(0,Math.min(50,kr));hideNumbers=hn;geometry=geo;referenceLayout=layout;iosFont=font;iosEmoji=emoji;}
   static Config read(Context c){
    try(Cursor cur=c.getContentResolver().query(CONFIG,null,null,null,null)){
-    if(cur!=null&&cur.moveToFirst())return new Config(cur.getInt(0),cur.getInt(1),cur.getInt(2),cur.getInt(3)!=0,cur.getColumnCount()>4?cur.getInt(4):0,cur.getColumnCount()<=5||cur.getInt(5)!=0,cur.getColumnCount()>6&&cur.getInt(6)!=0,cur.getColumnCount()>7?cur.getInt(7):18,cur.getColumnCount()>8&&cur.getInt(8)!=0,cur.getColumnCount()>9&&cur.getInt(9)!=0,cur.getColumnCount()>10&&cur.getInt(10)!=0);
+    if(cur!=null&&cur.moveToFirst())return new Config(cur.getInt(0),cur.getInt(1),cur.getInt(2),cur.getInt(3)!=0,cur.getColumnCount()>4?cur.getInt(4):0,cur.getColumnCount()<=5||cur.getInt(5)!=0,cur.getColumnCount()>6&&cur.getInt(6)!=0,cur.getColumnCount()>7?cur.getInt(7):18,cur.getColumnCount()>8&&cur.getInt(8)!=0,cur.getColumnCount()>9&&cur.getInt(9)!=0,cur.getColumnCount()>10&&cur.getInt(10)!=0,cur.getColumnCount()>11&&cur.getInt(11)!=0,cur.getColumnCount()>12&&cur.getInt(12)!=0);
    }catch(Throwable ignored){}
    return null;
   }
@@ -183,7 +183,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
   }
   void schedule(){handler.removeCallbacks(scan);handler.postDelayed(scan,50);}
   void detachLayout(){if(decor!=null)try{decor.getViewTreeObserver().removeOnGlobalLayoutListener(layout);}catch(Throwable ignored){}}
-  void stop(){visible=false;handler.removeCallbacks(scan);handler.removeCallbacks(tick);restore();}
+  void stop(){visible=false;handler.removeCallbacks(scan);handler.removeCallbacks(tick);NativeTypography.sync(null,false,false);restore();}
   void close(){stop();detachLayout();if(registered)try{service.getContentResolver().unregisterContentObserver(observer);}catch(Throwable ignored){}decor=null;input=null;}
   View find(View base,String name){if(base==null)return null;int id=service.getResources().getIdentifier(name,"id",PKG);return id==0?null:base.findViewById(id);}
   boolean usable(View v){return v!=null&&v.isAttachedToWindow()&&v.isShown()&&v.getWidth()>0&&v.getHeight()>0;}
@@ -201,6 +201,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    try{
     if(!visible)return;
     Config c=Config.read(service);if(c!=null){config=c;palette=c;}
+    NativeTypography.sync(decor,config.enabled&&config.iosFont,config.enabled&&config.iosEmoji);
     if(!config.enabled){KeyGeometry.sync(false,null);restore();report("disabled; restart keyboard to reload cached stock colors");return;}
     View v=choose();if(v==null){restore();report("no visible HoneyBoard panel");return;}
     if(!config.geometry&&!config.referenceLayout)KeyGeometry.sync(false,null);

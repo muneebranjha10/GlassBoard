@@ -41,6 +41,7 @@ final class KeyGeometry {
   }catch(Throwable e){android.util.Log.i("GlassBoard","Phase1: binding unavailable "+e.getClass().getSimpleName());}
  }
  static boolean isKey(View v){return seen.containsKey(v);}
+ static List<View> boundViews(){return new ArrayList<>(seen.keySet());}
  static boolean isWrapped(Drawable d){return d instanceof Shape;}
  static Drawable unwrap(Drawable d){return d instanceof Shape?((Shape)d).source:d;}
  static boolean nativeKey(View v,Drawable d){return nativeKey(v,unwrap(d),0);}
