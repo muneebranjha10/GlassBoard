@@ -161,6 +161,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
   final Map<View,Drawable> toolbarReplacement=new IdentityHashMap<>();
   final Map<ImageView,Drawable> images=new IdentityHashMap<>();
   int signature=Integer.MIN_VALUE;String last="";boolean shaderFailed; int keyRegions;
+  final Set<View> blurredKeys=Collections.newSetFromMap(new WeakHashMap<View,Boolean>());
   Config config=new Config(0,30,25,true);
   final Runnable scan=()->refresh();
   final Runnable tick=new Runnable(){public void run(){if(!visible)return;refresh();handler.postDelayed(this,1500);}};
@@ -284,13 +285,15 @@ public final class GlassHook implements IXposedHookLoadPackage {
    }catch(Throwable ignored){}
   }
   void shadeKeys(View root,View node){
-   if(node!=root&&usable(node)&&!(node instanceof ViewGroup)&&!(node instanceof EditText)){
+   // HoneyBoard KeyViewBinding.keyView is a ConstraintLayout, not a leaf button.
+   boolean boundKey=KeyGeometry.isKey(node)&&KeyGeometry.nativeKey(node,node.getBackground());
+   if(node!=root&&usable(node)&&(!(node instanceof ViewGroup)||boundKey)&&!(node instanceof EditText)){
     String n=name(node).toLowerCase(java.util.Locale.ROOT);
     String cl=node.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
     float d=node.getResources().getDisplayMetrics().density;
     boolean size=node.getWidth()>=18*d&&node.getWidth()<root.getWidth()*0.72f&&node.getHeight()>=23*d&&node.getHeight()<=root.getHeight()*0.35f;
-    boolean isKey=n.contains("key")||cl.contains("keyview")||node instanceof TextView;
-    boolean realKey=(n.contains("key")||cl.contains("keyview"))&&!n.contains("toolbar")&&!n.contains("candidate")&&!n.contains("suggestion");
+    boolean isKey=boundKey||n.contains("key")||cl.contains("keyview")||node instanceof TextView;
+    boolean realKey=boundKey||((n.contains("key")||cl.contains("keyview"))&&!n.contains("toolbar")&&!n.contains("candidate")&&!n.contains("suggestion"));
     Drawable bg=node.getBackground();
     if(size&&isKey&&bg!=null&&KeyGeometry.unwrap(bg)!=keyReplacements.get(node)&&!KeyGeometry.isWrapped(bg)&&!replacements.containsKey(node)){
      try{
@@ -302,9 +305,9 @@ public final class GlassHook implements IXposedHookLoadPackage {
        float corner=Math.min((config.mode==3?12:10)*d,node.getHeight()*0.32f);
        Drawable surface=copy;
        // Limit compositor regions; native canvas-drawn keys still show the shared live backdrop.
-       if(config.keyBlur&&realKey&&config.keyRadius>0&&keyRegions<64){
+       if(config.keyBlur&&realKey&&config.keyRadius>0&&(blurredKeys.contains(node)||blurredKeys.size()<64)){
         Drawable blur=compositorBlur(node,Math.min(100,Math.round(config.keyRadius*d)),corner);
-        if(blur!=null){surface=new LayerDrawable(new Drawable[]{blur,copy});keyRegions++;}
+        if(blur!=null){surface=new LayerDrawable(new Drawable[]{blur,copy});blurredKeys.add(node);keyRegions=blurredKeys.size();}
        }
        Drawable styled=withOptics(surface,corner,true);
        keys.put(node,bg);keyReplacements.put(node,styled);
@@ -314,7 +317,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
      }catch(Throwable ignored){}
     }
    }
-   if(node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
+   // A bound key owns its background; do not restyle its label or icon children.
+   if(!boundKey&&node instanceof ViewGroup){ViewGroup g=(ViewGroup)node;for(int i=0;i<g.getChildCount();i++)shadeKeys(root,g.getChildAt(i));}
   }
   Drawable withOptics(Drawable base,float corner,boolean key){
    if((config.mode!=0&&config.mode!=3)||config.optics==0||Build.VERSION.SDK_INT<33||shaderFailed)return base;
@@ -379,7 +383,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
    }catch(Throwable ignored){}
    toolbarOriginal.clear();toolbarReplacement.clear();
    for(Map.Entry<View,Drawable> e:keys.entrySet())try{View v=e.getKey();if(v.getBackground()==keyReplacements.get(v)){int l=v.getPaddingLeft(),t=v.getPaddingTop(),r=v.getPaddingRight(),b=v.getPaddingBottom();v.setBackground(e.getValue());v.setPadding(l,t,r,b);}}catch(Throwable ignored){}
-   keys.clear();keyReplacements.clear();keyRegions=0;
+   keys.clear();keyReplacements.clear();blurredKeys.clear();keyRegions=0;
    if(formatChanged&&glassWindow!=null)try{if(glassWindow.getAttributes().format==PixelFormat.TRANSLUCENT)glassWindow.setFormat(stockFormat);}catch(Throwable ignored){}
    glassWindow=null;formatChanged=false;
    if(panel!=null){try{if(sem)clearSamsung(panel);if(panel.getBackground()==installed)panel.setBackground(original);}catch(Throwable ignored){}}
