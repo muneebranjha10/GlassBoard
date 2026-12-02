@@ -17,6 +17,8 @@ def write(path,content):
     path.write_text(content)
 # Use an independent ID, leaving the original GlassLayer and earlier GlassBoard install intact.
 gradle=root/"app/build.gradle.kts"
+edit(gradle,"version = release(37)","version = release(36)")
+edit(gradle,"targetSdk = 37","targetSdk = 36")
 edit(gradle,'applicationId = "com.drdisagree.glasslayer"','applicationId = "com.s23hype.glassboard.port"')
 edit(gradle,'versionCode = 8','versionCode = 5')
 edit(gradle,'versionName = "1.4.0"','versionName = "0.5.0-port"')
