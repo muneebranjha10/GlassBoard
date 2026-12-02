@@ -27,11 +27,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Verify reference width invariants
+      - name: Verify stock-only hooks
         run: |
-          mkdir -p /tmp/glassboard-tests
-          javac -d /tmp/glassboard-tests app/src/main/java/com/s23hype/glassboard/ReferenceWidths.java tests/ReferenceWidthsCheck.java
-          java -cp /tmp/glassboard-tests com.s23hype.glassboard.ReferenceWidthsCheck
+          SRC=app/src/main/java/com/s23hype/glassboard
+          ! grep -E 'ReferenceLayout.install|ReferenceLook.install|KeyGeometry.install|NativeTypography.sync|installNumberRow\(' "$SRC/GlassHook.java"
+          grep -F 'NativeKeys.install(lp.classLoader)' "$SRC/GlassHook.java"
       - run: gradle :app:assembleDebug --no-daemon
       - name: Verify APK signature and package
         run: |
