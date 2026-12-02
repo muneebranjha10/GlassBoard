@@ -1,0 +1,47 @@
+name: Build original GlassLayer keyboard port
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'port/**'
+      - '.github/workflows/port.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Mahmud0808/GlassLayer
+          ref: bd2e7ceeace2ecf05703bf847901eecbf8b96ff5
+          path: original
+          persist-credentials: false
+      - name: Apply Samsung-only adaptation
+        run: |
+          python3 port/patch.py original
+          tar --exclude=.git --exclude=.github -czf GlassBoard-0.5-corresponding-source.tar.gz -C original .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassBoard-0.5-source-GPL
+          path: GlassBoard-0.5-corresponding-source.tar.gz
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37 build-tools;37.0.0'
+      - name: Build original renderer port
+        working-directory: original
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassBoard-0.5-original-renderer
+          path: original/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
